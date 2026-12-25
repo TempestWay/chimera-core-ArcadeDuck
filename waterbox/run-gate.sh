@@ -300,9 +300,9 @@ arcade_tier() {
 		[ -n "$chimera_root" ] || for c in "$root/../chimera" "$root/../../chimera"; do
 			[ -x "$c/build/meson-linux/chimera-run" ] && { chimera_root="$(cd "$c" && pwd)"; break; }
 		done
-		local crun="$chimera_root/build/meson-linux/chimera-run" cpkg="$chimera_root/build/Cores/arcadeduck.chimeraCore"
+		local crun="$chimera_root/build/meson-linux/chimera-run" cpkg="$chimera_root/build/Cores/ArcadeDuck.chimeraCore"
 		if [ -z "$chimera_root" ] || [ ! -x "$crun" ] || [ ! -f "$cpkg" ]; then
-			report "ns11:engine" SKIP "needs chimera-run and an installed arcadeduck.chimeraCore (set CHIMERA_ROOT; run waterbox/build-package.sh -r <chimera>)"
+			report "ns11:engine" SKIP "needs chimera-run and an installed ArcadeDuck.chimeraCore (set CHIMERA_ROOT; run waterbox/build-package.sh -r <chimera>)"
 		elif [ "$cpkg" -ot "$gst/core.wbx" ]; then
 			report "ns11:engine" FAIL "the installed package is older than core.wbx: run waterbox/build-package.sh"
 		else

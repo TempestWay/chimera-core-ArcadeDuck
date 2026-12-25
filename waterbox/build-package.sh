@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the ArcadeDuck waterbox core package - the PlayStation, and the
 # arcade boards built out of one - and installs it into a chimera checkout as
-# build/Cores/arcadeduck.chimeraCore.
+# build/Cores/ArcadeDuck.chimeraCore.
 #
 # A package is core.wbx (fixed name) + waterbox.config + default_keybinds.json,
 # loaded through chimera's one built-in generic adapter.
@@ -144,7 +144,7 @@ PYPROV
 
 cores_dir="$chimera_root/build/Cores"
 mkdir -p "$cores_dir"
-zip_path="$cores_dir/arcadeduck.chimeraCore"
+zip_path="$cores_dir/ArcadeDuck.chimeraCore"
 rm -f "$zip_path"
 # deterministic packaging: sorted entries, fixed timestamp/permissions, pinned
 # compression - the package's SHA1 is the core's identity (movies cite it)
@@ -177,7 +177,7 @@ if first != again:
 print(f"package sha1 {first}")
 PYEOF
 
-for cache in "$chimera_root"/build/CoreCache/arcadeduck-*; do
+for cache in "$chimera_root"/build/CoreCache/ArcadeDuck-*; do
 	[ -d "$cache" ] && rm -rf "$cache" || true
 done
 echo "packaged -> $zip_path"

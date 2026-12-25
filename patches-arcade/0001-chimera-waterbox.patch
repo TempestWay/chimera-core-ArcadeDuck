@@ -24,7 +24,7 @@ index 603e451..3487f2d 100644
  //---- Use stb_truetype to build and rasterize the font atlas (default)
  // The only purpose of this define is if you want force compilation of the stb_truetype backend ALONG with the FreeType backend.
 diff --git a/src/common/file_system.cpp b/src/common/file_system.cpp
-index c575fc4..632be27 100644
+index c575fc4..0465168 100644
 --- a/src/common/file_system.cpp
 +++ b/src/common/file_system.cpp
 @@ -982,8 +982,88 @@ std::string Path::CreateFileURL(std::string_view path)
@@ -591,6 +591,30 @@ index 66835a4..d8c1f92 100644
  
    static constexpr u8 REG_BCR1 = 0;
    static constexpr u8 REG_BCR2 = 1;
+diff --git a/src/core/arcade/systems/sony/zn/sony_zn.cpp b/src/core/arcade/systems/sony/zn/sony_zn.cpp
+index 99896a2..c547472 100644
+--- a/src/core/arcade/systems/sony/zn/sony_zn.cpp
++++ b/src/core/arcade/systems/sony/zn/sony_zn.cpp
+@@ -755,6 +755,11 @@ static bool EnsurePersistenceDirectories(const RuntimeState& runtime)
+ 
+ static bool WriteAT28PersistenceAtomically(std::string_view final_path, Error* error)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  // The AT28C16 array is part of guest memory. Chimera exports it through
++  // GetNVRAMComponents, without creating temporary files on the host.
++  return true;
++#else
+   // Use exclusive same-directory temp files so another writer cannot replace
+   // the validated file before the atomic rename.
+   static constexpr u32 MAX_TEMP_ATTEMPTS = 1024;
+@@ -823,6 +828,7 @@ static bool WriteAT28PersistenceAtomically(std::string_view final_path, Error* e
+   }
+ 
+   return true;
++#endif
+ }
+ 
+ static bool LoadAT28(RuntimeState& runtime, std::string_view persistence_directory, Error* error,
 diff --git a/src/core/bus.cpp b/src/core/bus.cpp
 index 9f7af64..89b357c 100644
 --- a/src/core/bus.cpp

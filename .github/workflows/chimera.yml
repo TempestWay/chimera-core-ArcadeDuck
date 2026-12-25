@@ -99,5 +99,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ArcadeDuck-1.0.0
-          path: chimera-checkout/build/Cores/arcadeduck.chimeraCore
+          path: chimera-checkout/build/Cores/ArcadeDuck.chimeraCore
           if-no-files-found: error

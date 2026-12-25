@@ -5,7 +5,7 @@ Core exclusivo de arcade para o [Chimera de 12/12](https://github.com/ToolAssist
 ## Instalação
 
 1. Baixe o artefato **ArcadeDuck-1.0.0** da compilação no GitHub Actions.
-2. Extraia o arquivo **arcadeduck.chimeraCore** na pasta **cores** do Chimera de 12/12.
+2. Extraia o arquivo **ArcadeDuck.chimeraCore** na pasta **cores** do Chimera de 12/12.
 3. Crie um projeto com o core **ArcadeDuck** e selecione a placa do jogo.
 4. Adicione o ZIP do jogo com o nome original do MAME. Se houver CHD, adicione-o ao mesmo campo. Selecione o ZIP de firmware da placa quando solicitado.
 
