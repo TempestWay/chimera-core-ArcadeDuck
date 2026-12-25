@@ -13,17 +13,10 @@
 // two builds of one commit differ.
 //
 // This file is compiled once for each emulator, and each says its own pin.
-#ifdef CHIMERA_ARCADE
 const char* g_scm_hash_str = "1e3f7ad3a3f6a96697274da9a46f68c8ac558070";
 const char* g_scm_branch_str = "chimera";
 const char* g_scm_tag_str = "arcadeduck-1e3f7ad";
 const char* g_scm_date_str = "2026-09-27T09:18:12-0400";
-#else
-const char* g_scm_hash_str = "14ab642ff3d5d489d388c8062530aa2f7c9a1372";
-const char* g_scm_branch_str = "chimera";
-const char* g_scm_tag_str = "0.1-7463-g14ab642ff";
-const char* g_scm_date_str = "2024-09-01T13:02:58+1000";
-#endif
 
 BEGIN_HOTKEY_LIST(g_common_hotkeys)
 END_HOTKEY_LIST()
@@ -250,17 +243,17 @@ int chimera_verbose = 0;
 void Host::AddOSDMessage(std::string message, float duration)
 {
   if (chimera_verbose)
-    std::fprintf(stderr, "duckstation: %s\n", message.c_str());
+    std::fprintf(stderr, "arcadeduck: %s\n", message.c_str());
 }
 void Host::AddKeyedOSDMessage(std::string key, std::string message, float duration)
 {
   if (chimera_verbose)
-    std::fprintf(stderr, "duckstation: %s\n", message.c_str());
+    std::fprintf(stderr, "arcadeduck: %s\n", message.c_str());
 }
 void Host::AddIconOSDMessage(std::string key, const char* icon, std::string message, float duration)
 {
   if (chimera_verbose)
-    std::fprintf(stderr, "duckstation: %s\n", message.c_str());
+    std::fprintf(stderr, "arcadeduck: %s\n", message.c_str());
 }
 void Host::RemoveKeyedOSDMessage(std::string key)
 {
@@ -285,12 +278,6 @@ std::string GameList::GetCustomTitleForPath(const std::string_view path)
 {
   return {};
 }
-#ifndef CHIMERA_ARCADE
-std::optional<DiscRegion> GameList::GetCustomRegionForPath(const std::string_view path)
-{
-  return std::nullopt;
-}
-#endif
 
 // ---- pictures swapped in from a host folder ---------------------------------
 

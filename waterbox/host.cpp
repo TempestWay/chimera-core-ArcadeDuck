@@ -12,9 +12,6 @@
 // SPDX-License-Identifier: GPL-3.0
 
 #include "core/achievements.h"
-#ifndef CHIMERA_ARCADE
-#include "core/controller.h"
-#endif
 #include "core/fullscreen_ui.h"
 #include "core/game_list.h"
 #include "core/gpu.h"
@@ -51,7 +48,7 @@ const u8* ChimeraResource(std::string_view filename, size_t* size);
 void Host::ReportFatalError(std::string_view title, std::string_view message)
 {
   // stderr and not the log: the log may be what failed
-  std::fprintf(stderr, "duckstation: fatal: %.*s: %.*s\n", static_cast<int>(title.size()), title.data(),
+  std::fprintf(stderr, "arcadeduck: fatal: %.*s: %.*s\n", static_cast<int>(title.size()), title.data(),
                static_cast<int>(message.size()), message.data());
   abort();
 }

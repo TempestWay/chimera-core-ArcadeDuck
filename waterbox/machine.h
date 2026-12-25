@@ -1,15 +1,4 @@
-/* chimera-core-duckstation: one binary, two machines.
- *
- * The package is one core.wbx, and it is two emulators: DuckStation, which is
- * the PlayStation, and ArcadeDuck, which is the arcade boards built out of a
- * PlayStation. They began as the same commit and share most of their names,
- * so each is linked into an object of its own in which every name is local
- * but one - a table of this shape (meson.build says how). waterbox/dispatch.c
- * holds the guest ABI the frontend calls and passes each call to the table of
- * the machine the project asked for.
- *
- * The functions are the guest ABI's own, one for one; cinterface.cpp, which is
- * compiled once per tree, fills a table in at its end. */
+/* ArcadeDuck guest ABI, implemented by cinterface.cpp. */
 #ifndef CHIMERA_MACHINE_H
 #define CHIMERA_MACHINE_H
 

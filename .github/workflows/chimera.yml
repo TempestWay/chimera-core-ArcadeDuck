@@ -20,7 +20,9 @@ jobs:
           repository: ToolAssisted-run/chimera
           ref: ${{ env.CHIMERA_REF }}
           path: chimera-checkout
-          submodules: recursive
+          sparse-checkout: extern/chimera-common-minibox
+      - name: Initialize the pinned miniBox only
+        run: git -C chimera-checkout submodule update --init --recursive extern/chimera-common-minibox
 
       - name: Install build dependencies
         # bison, flex, mako and packaging are Mesa's; libegl-dev is not needed
@@ -29,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            meson ninja-build build-essential cmake pkg-config python3 bison flex \
+            ccache meson ninja-build build-essential cmake pkg-config python3 bison flex \
             python3-mako python3-packaging curl xz-utils \
             libgl1-mesa-dev libx11-dev libxext-dev libasound2-dev \
             gcc-mipsel-linux-gnu libc6-dev-mipsel-cross
@@ -41,11 +43,10 @@ jobs:
         run: echo "version=$(meson --version)" >> "$GITHUB_OUTPUT"
 
       - name: Cache the guest toolchain
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
+        id: kit
         with:
-          path: |
-            chimera-checkout/extern/chimera-common-minibox/build/meson-linux
-            chimera-checkout/extern/chimera-common-minibox/build/meson-cpp
+          path: chimera-checkout/extern/chimera-common-minibox/build
           key: guest-cpp-meson${{ steps.meson.outputs.version }}-${{ runner.os }}-${{ hashFiles('chimera-checkout/extern/chimera-common-minibox/.git') }}-${{ hashFiles('chimera-checkout/extern/chimera-common-minibox/meson.build') }}
 
       - name: Build miniBox (host + C++ guest toolchain)
@@ -56,19 +57,45 @@ jobs:
           [ -f "$mb/build/meson-cpp/build.ninja" ] || meson setup "$mb/build/meson-cpp" "$mb" -Dguest_cpp=true
           meson compile -C "$mb/build/meson-cpp"
 
+      - uses: actions/cache/save@v4
+        if: steps.kit.outputs.cache-hit != 'true'
+        with:
+          path: chimera-checkout/extern/chimera-common-minibox/build
+          key: guest-cpp-meson${{ steps.meson.outputs.version }}-${{ runner.os }}-${{ hashFiles('chimera-checkout/extern/chimera-common-minibox/.git') }}-${{ hashFiles('chimera-checkout/extern/chimera-common-minibox/meson.build') }}
+      - uses: actions/cache/restore@v4
+        id: mesa
+        with:
+          path: build/mesa
+          key: mesa-414da0c9-v1
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: cxx-414da0c9-${{ github.sha }}
+          restore-keys: cxx-414da0c9-
       - name: Build the guest Mesa (softpipe + OSMesa) the hardware renderer links
         # This core fetches and builds its own, pinned by SHA-256 to Mesa
         # 24.0.9. bash, not sh: the script uses `set -o pipefail`.
         run: bash waterbox/setup-mesa.sh -m "$PWD/chimera-checkout/extern/chimera-common-minibox"
 
+      - name: Cache Mesa after a successful build
+        if: steps.mesa.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/mesa
+          key: mesa-414da0c9-v1
       - name: Build and install the waterbox core package
         # The commit is the core's authoritative version: this build is the one
         # that publishes the artifact, so what it stamps is what a movie can
         # cite. A package built by hand stamps "+local" instead.
         env:
           CORE_VERSION: ${{ github.sha }}
-        run: ./waterbox/build-package.sh -m "$PWD/chimera-checkout/extern/chimera-common-minibox" -r "$PWD/chimera-checkout"
+        run: PATH="/usr/lib/ccache:$PATH" ./waterbox/build-package.sh -m "$PWD/chimera-checkout/extern/chimera-common-minibox" -r "$PWD/chimera-checkout"
 
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        with:
+          path: ~/.cache/ccache
+          key: cxx-414da0c9-${{ github.sha }}
       - uses: actions/upload-artifact@v4
         with:
           name: ArcadeDuck-1.0.0

@@ -198,7 +198,6 @@ void AudioStream::SetPaused(bool paused)
   m_paused = paused;
 }
 
-#ifdef CHIMERA_ARCADE
 // An arcade board is louder than a console. ArcadeDuck raises what the board's
 // sound chip mixed by 12 dB on its way to a sound card - a cabinet's own
 // amplifier, in effect - and holds the peaks down with a limiter. The 12 dB is
@@ -220,12 +219,6 @@ void AudioStream::SetOutputVolume(u32 volume, s32 gain_db)
 void AudioStream::SetBackendPeriodFrames(u32 frames)
 {
 }
-#else
-void AudioStream::SetOutputVolume(u32 volume)
-{
-  m_volume = volume;
-}
-#endif
 
 void AudioStream::BeginWrite(SampleType** buffer_ptr, u32* num_frames)
 {
@@ -319,7 +312,6 @@ int ChimeraAudioTake(int16_t* out, int max_frames)
     return 0;
 
   const u32 count = (s_live_wpos < static_cast<u32>(max_frames)) ? s_live_wpos : static_cast<u32>(max_frames);
-#ifdef CHIMERA_ARCADE
   if (s_gain_q15 != 32768)
   {
     for (u32 i = 0; i < count * 2; i++)
@@ -329,7 +321,6 @@ int ChimeraAudioTake(int16_t* out, int max_frames)
     }
   }
   else
-#endif
   std::memcpy(out, s_live_buffer, sizeof(s16) * 2 * count);
   if (count < s_live_wpos)
     std::memmove(s_live_buffer, s_live_buffer + static_cast<size_t>(count) * 2, sizeof(s16) * 2 * (s_live_wpos - count));

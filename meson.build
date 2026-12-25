@@ -1,4 +1,4 @@
-# chimera-core-arcadeduck: DuckStation in miniBox's sandbox, as a Chimera core.
+# chimera-core-arcadeduck: ArcadeDuck in miniBox's sandbox, as a Chimera core.
 #
 #   guest (core.wbx)   sh waterbox/setup-guest.sh
 #                      ninja -C build/meson-guest core.wbx
@@ -11,8 +11,8 @@ project('chimera-core-arcadeduck', 'c', 'cpp',
   default_options: ['c_std=gnu11', 'cpp_std=c++20',
                     'optimization=2', 'debug=false', 'warning_level=0'])
 
-ds = 'extern/arcadeduck'
-ds_abs = meson.current_source_dir() / ds
+ad = 'extern/arcadeduck'
+ad_abs = meson.current_source_dir() / ad
 
 # the submodule pin is pristine upstream; overlay the chimera patch set
 # (idempotent - waterbox/apply-patches.sh says how it decides)
@@ -52,7 +52,7 @@ defs = [
   '-DZSTD_DISABLE_ASM',
   # lzma's multithreaded match finder is not compiled (waterbox/sources.sh)
   '-D_7ZIP_ST',
-  # DuckStation refuses to compile below SSE 4.1, and GSVector uses those
+  # ArcadeDuck refuses to compile below SSE 4.1, and GSVector uses those
   # instructions: both flavors get the same ones, so both compute the same way.
   '-msse4.1',
   '-Wno-deprecated-declarations',
@@ -79,7 +79,7 @@ if recompiler
   sources_env.set('CHIMERA_RECOMPILER', '1')
 endif
 
-# A guest Mesa turns on DuckStation's OpenGL device and with it the hardware
+# A guest Mesa turns on ArcadeDuck's OpenGL device and with it the hardware
 # renderer: waterbox/gl-osmesa.cpp says what it is and why it is not a GPU.
 mesa = get_option('mesa_guest_dir')
 guest_gl = mesa != ''
@@ -125,8 +125,6 @@ sources_sh = files('waterbox/sources.sh')
 pch_util = ['-include', 'util/pch.h']
 pch_core = ['-include', 'core/pch.h']
 native_inc = meson.is_cross_build() ? [] : [include_directories('waterbox/native-shim')]
-  ad = 'extern/arcadeduck'
-  ad_abs = meson.current_source_dir() / ad
   inc_ad = include_directories(
     ad / 'src',
     ad / 'dep/fmt/include',
@@ -148,7 +146,7 @@ native_inc = meson.is_cross_build() ? [] : [include_directories('waterbox/native
     'waterbox/stubs',
     ad / 'data/resources',
   )
-  ad_args = ['-DCHIMERA_ARCADE']
+  ad_args = ['-DENABLE_DISCORD_PRESENCE=0']
   ad_common_sources = files(run_command(sources_sh, 'common', 'arcade', env: sources_env, check: true).stdout().strip().split('\n'))
   ad_util_sources = files(run_command(sources_sh, 'util', 'arcade', env: sources_env, check: true).stdout().strip().split('\n'))
   ad_core_sources = files(run_command(sources_sh, 'core', 'arcade', env: sources_env, check: true).stdout().strip().split('\n'))
@@ -194,7 +192,7 @@ if guest_gl
     output: ['gl-bridge-guest.cpp', 'gl-bridge-ops.h', 'gl-bridge-host.inc'],
     input: files('waterbox/gl-entry-points.txt'),
     command: [find_program('python3'), mb / 'source/gl/gen-gl-bridge.py',
-      ds_abs / 'dep/glad/include/glad/gl.h',
+      ad_abs / 'dep/glad/include/glad/gl.h',
       mb / 'source/gl/gl-entry-points.txt',
       '@OUTDIR@', '--only', '@INPUT@'])
   machine_sources += [files('waterbox/gl-osmesa.cpp', 'waterbox/gl-bridged.cpp'), gl_bridge_guest[0]]
@@ -227,6 +225,7 @@ if guest_gl
     c_args: vk_bridge_args)
 endif
 
+shim_args = meson.is_cross_build() ? [] : ['-I' + mb / 'source/guest/include', '-I' + mb / 'extern/jsmn']
 link_machine = files('waterbox/link-machine.sh')
 cc_cmd = meson.get_compiler('c').cmd_array()
 
@@ -303,14 +302,14 @@ else
     gl_bridge_host = custom_target('gl-bridge-host',
       output: ['gl-bridge-host.inc', 'gl-bridge-ops.h', 'gl-bridge-guest.cpp'],
       command: [find_program('python3'), mb / 'source/gl/gen-gl-bridge.py',
-        ds_abs / 'dep/glad/include/glad/gl.h',
+        ad_abs / 'dep/glad/include/glad/gl.h',
         mb / 'source/gl/gl-entry-points.txt', '@OUTDIR@'])
 
-    bridge_sources = [files('waterbox/gl-host.c', ds / 'dep/glad/src/gl.c'), gl_bridge_host[0]]
+    bridge_sources = [files('waterbox/gl-host.c', ad / 'dep/glad/src/gl.c'), gl_bridge_host[0]]
     bridge_args = ['-DCHIMERA_GL_BRIDGE',
       '-I' + meson.current_source_dir() / 'waterbox',
       '-I' + mb / 'source/gl',
-      '-I' + ds_abs / 'dep/glad/include']
+      '-I' + ad_abs / 'dep/glad/include']
     # the generated ops header lands in the build dir
     bridge_args += ['-I' + meson.current_build_dir()]
     bridge_deps = [meson.get_compiler('c').find_library('EGL', required: true)]

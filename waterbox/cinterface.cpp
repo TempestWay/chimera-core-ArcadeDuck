@@ -1,4 +1,4 @@
-// chimera-core-duckstation: the guest ABI.
+// chimera-core-arcadeduck: the guest ABI.
 //
 // One file between DuckStation and the frontend: Init builds the machine out
 // of what the project mounted, FrameAdvance runs it for exactly one frame, and
@@ -41,17 +41,10 @@
 #include "common/log.h"
 #include "common/memory_settings_interface.h"
 
-#ifdef CHIMERA_ARCADE
 #include "core/arcade/arcade_control_registry.h"
 #include "core/arcade/arcade_database.h"
 #include "core/arcade/arcade_input.h"
 #include "core/arcade/arcade_machine_handler.h"
-#else
-#include "core/controller.h"
-#include "core/memory_card.h"
-#include "core/memory_card_image.h"
-#include "core/pad.h"
-#endif
 
 #include "machine.h"
 
@@ -124,7 +117,7 @@ std::string g_rendererWanted = "software";
 
 // ---- the machine ---------------------------------------------------------------
 
-// This file is compiled twice: against extern/duckstation for the console, and
+// This file is compiled twice: against extern/arcadeduck for the console, and
 // against extern/arcadeduck for the arcade boards (meson.build, "one binary,
 // two machines"). What differs between them - what is plugged in, what is
 // booted, what is saved - is behind these, in machine-console.inc and
@@ -298,7 +291,7 @@ void GiveVRAMBackToTheCard()
   u32 width, height;
   hw->ChimeraVRAMTextureSize(&width, &height);
   if (chimera_verbose)
-    std::fprintf(stderr, "duckstation: VRAM back to the card: card %ux%u, kept %ux%u\n", width, height, g_vramKeptWidth, g_vramKeptHeight);
+    std::fprintf(stderr, "arcadeduck: VRAM back to the card: card %ux%u, kept %ux%u\n", width, height, g_vramKeptWidth, g_vramKeptHeight);
   if (width != g_vramKeptWidth || height != g_vramKeptHeight)
     return; // a state from another resolution: the console's own copy has to do
   hw->ChimeraUploadVRAMTexture(g_vramKept, width * 4u);
@@ -313,7 +306,7 @@ void GiveVRAMBackToTheCard()
 void RebuildForNewContext(uint64_t was, uint64_t now)
 {
   if (chimera_verbose)
-    std::fprintf(stderr, "duckstation: GL objects came from context %llu, now %llu; rebuilding\n",
+    std::fprintf(stderr, "arcadeduck: GL objects came from context %llu, now %llu; rebuilding\n",
                  static_cast<unsigned long long>(was), static_cast<unsigned long long>(now));
 
   g_download.reset();
@@ -337,7 +330,7 @@ void RebuildForNewContext(uint64_t was, uint64_t now)
 #endif
   if (!ok)
   {
-    std::fprintf(stderr, "duckstation: the renderer could not be rebuilt on the new context\n");
+    std::fprintf(stderr, "arcadeduck: the renderer could not be rebuilt on the new context\n");
     return;
   }
 
@@ -378,7 +371,6 @@ void ComposeFrame()
   GPU::ChimeraDisplay d;
   g_gpu->ChimeraGetDisplay(&d);
 
-#ifdef CHIMERA_ARCADE
   // A cabinet's monitor did not show every line its board draws, and
   // ArcadeDuck records, per game, how many it hid at the top and the bottom
   // (Tekken: eleven and one). It takes them off the picture on its way to a
@@ -404,7 +396,6 @@ void ComposeFrame()
       d.display_height -= crop_top + crop_bottom;
     }
   }
-#endif
 
   // How many texture pixels there are to one of the console's. The renderer
   // says nothing about it directly; the texture's view of the visible VRAM
@@ -684,9 +675,6 @@ void SetFolders()
   EmuFolders::GameIcons = "./";
   EmuFolders::GameSettings = "./";
   EmuFolders::InputProfiles = "./";
-#ifndef CHIMERA_ARCADE
-  EmuFolders::MemoryCards = "./";
-#endif
   EmuFolders::Resources = "./";
   EmuFolders::SaveStates = "./";
   EmuFolders::Screenshots = "./";
@@ -727,11 +715,7 @@ extern "C" void ChimeraFrameDone(void)
 {
 }
 
-#ifdef CHIMERA_ARCADE
 #include "machine-arcade.inc"
-#else
-#include "machine-console.inc"
-#endif
 
 // ---- the guest ABI, as this machine answers it ----------------------------------
 //
@@ -783,12 +767,8 @@ static int Init(void)
   if (OnTheCard() && g_rendererWanted != "software")
   {
     g_vramRoomWidth = 1024u * static_cast<u32>(g_scale);
-#ifdef CHIMERA_ARCADE
     // a board's VRAM is 1024 lines on some of them, twice the console's
     g_vramRoomHeight = 1024u * static_cast<u32>(g_scale);
-#else
-    g_vramRoomHeight = 512u * static_cast<u32>(g_scale);
-#endif
     const size_t bytes = static_cast<size_t>(g_vramRoomWidth) * g_vramRoomHeight * 4u;
     g_vramKept = static_cast<u8*>(std::calloc(bytes, 1));
     g_vramFetch = static_cast<u8*>(alloc_invisible(bytes));
@@ -908,7 +888,7 @@ static void StateSaving(void)
 static void SetGpuBridge(uint64_t addr)
 {
   if (!chimera_gl_bridge_start(reinterpret_cast<chimera_gl_bridge_fn>(addr)))
-    std::fprintf(stderr, "duckstation: the GPU bridge was offered and refused\n");
+    std::fprintf(stderr, "arcadeduck: the GPU bridge was offered and refused\n");
 }
 #endif
 
@@ -921,7 +901,7 @@ static void SetVulkanBridge(uint64_t addr)
   g_vulkanHost = reinterpret_cast<chimera_vk_bridge_fn>(addr);
   g_vulkanBridge = g_vulkanHost && chimera_vk_install(VulkanBridge);
   if (!g_vulkanBridge)
-    std::fprintf(stderr, "duckstation: the Vulkan bridge was offered and refused\n");
+    std::fprintf(stderr, "arcadeduck: the Vulkan bridge was offered and refused\n");
 }
 
 /* Upstream's "recreate the device" says so when the old device has been let
@@ -1039,11 +1019,7 @@ static int GetMemoryDomainWritable(int which)
 // ---- the table --------------------------------------------------------------------
 
 extern "C" {
-#ifdef CHIMERA_ARCADE
 extern const ChimeraMachine chimera_machine_arcade = {
-#else
-extern const ChimeraMachine chimera_machine_console = {
-#endif
   GetLoadError,
   Init,
   SetButton,
