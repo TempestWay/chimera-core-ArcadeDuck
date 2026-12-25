@@ -441,3 +441,14 @@ std::unique_ptr<InputSource> InputSource::CreateSDLSource()
 {
   return {};
 }
+
+// Cabinet graphics are drawn by the frontend, not on the emulated screen.
+void ImGuiManager::RenderCabinetOverlays() {}
+void ImGuiManager::RenderPunchManiaOverlay() {}
+
+#ifdef __linux__
+std::unique_ptr<InputSource> InputSource::CreateEvdevRawInputSource()
+{
+  return nullptr;
+}
+#endif

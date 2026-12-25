@@ -174,3 +174,19 @@ void BufferedStreamSocket::OnWriteEvent()
 void BufferedStreamSocket::OnWrite()
 {
 }
+
+// Linked cabinets are unavailable inside the deterministic guest.
+std::unique_ptr<SocketMultiplexer> SocketMultiplexer::Create(Error* error)
+{
+  Error::SetStringView(error, "Arcade link is unavailable in Waterbox");
+  return nullptr;
+}
+
+SocketMultiplexer::~SocketMultiplexer() = default;
+bool SocketMultiplexer::PollEventsWithTimeout(u32) { return false; }
+void SocketMultiplexer::CloseAll() {}
+
+std::unique_lock<std::recursive_mutex> BufferedStreamSocket::GetLock()
+{
+  return std::unique_lock(m_lock);
+}

@@ -16,7 +16,7 @@ extern "C" {
 #endif
 
 /* The kernel's thread id, which glibc has and musl does not. There is one
- * thread, it never changes, and DuckStation only uses the number to tell
+ * thread, it never changes, and ArcadeDuck only uses the number to tell
  * whether it is on the thread it started on. The same number in both flavors:
  * a real one would be a different value every run, sitting in the heap. */
 int chimera_gettid(void);
