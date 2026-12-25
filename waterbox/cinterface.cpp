@@ -837,14 +837,6 @@ static void FrameAdvance(uint64_t packed)
   // Turbo skips the readback, never the drawing: what the renderer draws
   // stays in VRAM, and a frame not drawn is a picture lost, not deferred.
   MachineAfterFrame();
-  if (wbx_setting_bool("verbose", 0))
-  {
-    static unsigned frame = 0;
-    if (++frame % 30 == 0)
-      std::fprintf(stderr, "arcadeduck: frame %u CPU %u pc=%08x ra=%08x sp=%08x v0=%08x a0=%08x\n",
-        frame, static_cast<unsigned>(g_settings.cpu_execution_mode), CPU::g_state.pc,
-        CPU::g_state.regs.r[31], CPU::g_state.regs.r[29], CPU::g_state.regs.r[2], CPU::g_state.regs.r[4]);
-  }
   if (g_renderEnabled)
     ComposeFrame();
   g_nsamples = ChimeraAudioTake(g_soundOut, MAX_AUDIO_FRAMES);

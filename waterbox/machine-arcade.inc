@@ -247,7 +247,10 @@ bool MachineBoot(Error* error)
     }
   }
 
-  if (g_game->id.starts_with("bldyror2"))
+  // The plain interpreter stalls after the region notice on Bloody Roar 2.
+  // Select the cached interpreter before BootSystem reloads the game settings.
+  const auto& id = g_game->id;
+  if (id == "bldyror2" || id == "bldyror2u" || id == "bldyror2a" || id == "bldyror2j")
     g_settingsLayer->SetStringValue("CPU", "ExecutionMode", Settings::GetCPUExecutionModeName(CPUExecutionMode::CachedInterpreter));
 
   DescribePanel(*g_settingsLayer);
