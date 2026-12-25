@@ -1,14 +1,4 @@
-// chimera-core-duckstation: the arcade boards.
-//
-// What makes the machine one of the boards built out of a PlayStation: a MAME
-// rom set instead of a disc, the board's own firmware instead of the
-// console's, and a panel - sticks, buttons, a coin slot, a gun - instead of
-// controller ports. The emulator underneath is ArcadeDuck (extern/arcadeduck),
-// which knows each board; this file is how a project reaches it. Included by
-// cinterface.cpp when that is compiled against the arcade tree; the console's
-// half is machine-console.inc.
-
-// patches-arcade: "what a board keeps is the machine's memory"
+// ArcadeDuck cabinet, boot, input and NVRAM support.
 extern "C" int ChimeraKeptCount(void);
 extern "C" const char* ChimeraKeptName(int i);
 extern "C" void* ChimeraKeptData(int i, size_t* size);
@@ -206,7 +196,7 @@ bool MachineBoot(Error* error)
     if (wbx_setting_str("arcadedb_probe", probe, sizeof(probe)) > 0)
     {
       const Arcade::Database::GameDefinition* const entry = Arcade::Database::GetGame(probe);
-      std::fprintf(stderr, "duckstation: arcadedb probe: %s = %s\n", probe,
+      std::fprintf(stderr, "arcadeduck: arcadedb probe: %s = %s\n", probe,
                    entry ? (entry->title + " [" + entry->system_id + "]").c_str() : "(not on record)");
     }
   }
@@ -369,7 +359,7 @@ static void SetAxis(int32_t index, int32_t value)
   {
     // what ArcadeDuck's own readers are given, in sixty-five-thousandths
     const u32 p = static_cast<u32>(port);
-    std::fprintf(stderr, "duckstation: panel probe: P%d steering %d accelerator %d brake %d clutch %d\n", port + 1,
+    std::fprintf(stderr, "arcadeduck: panel probe: P%d steering %d accelerator %d brake %d clutch %d\n", port + 1,
                  static_cast<int>(ArcadeInput::GetAnalogValue(p, "Steering") * 65535.0f + 0.5f),
                  static_cast<int>(ArcadeInput::GetAnalogValue(p, "Accelerator") * 65535.0f + 0.5f),
                  static_cast<int>(ArcadeInput::GetAnalogValue(p, "Brake") * 65535.0f + 0.5f),

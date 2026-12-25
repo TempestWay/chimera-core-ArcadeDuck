@@ -1,4 +1,4 @@
-// What DuckStation asks of the program around it, answered by a core.
+// What ArcadeDuck asks of the program around it, answered by a core.
 //
 // Upstream is a library with a frontend-shaped hole: about seventy functions
 // in the Host namespace that a Qt application, or its regression-test runner,

@@ -24,10 +24,10 @@ index 603e451..3487f2d 100644
  //---- Use stb_truetype to build and rasterize the font atlas (default)
  // The only purpose of this define is if you want force compilation of the stb_truetype backend ALONG with the FreeType backend.
 diff --git a/src/common/file_system.cpp b/src/common/file_system.cpp
-index c575fc4..4022f57 100644
+index c575fc4..632be27 100644
 --- a/src/common/file_system.cpp
 +++ b/src/common/file_system.cpp
-@@ -982,8 +982,150 @@ std::string Path::CreateFileURL(std::string_view path)
+@@ -982,8 +982,88 @@ std::string Path::CreateFileURL(std::string_view path)
    return ret;
  }
  
@@ -93,73 +93,11 @@ index c575fc4..4022f57 100644
 +
 +// chimera: WHAT A BOARD KEEPS IS THE MACHINE'S MEMORY.
 +//
-+// An arcade board has memory that outlives the power switch - an EEPROM with
-+// the operator's settings and the high scores, a flash card, a battery-backed
-+// RAM - and ArcadeDuck keeps each as a file under <data>/nvram/<set>/, read
-+// when the board starts and written when it changes or stops. A core has no
-+// disk, and what a board remembers has to rewind with the game that wrote it.
-+//
-+// So nothing under nvram/ is a file. It never exists to be read, which makes
-+// every board start from its own blank; and a write there is not a write but
-+// a declaration - "this array is my non-volatile memory, and this is its
-+// name". Every such call in ArcadeDuck passes the board's own live array (a
-+// static, or a member of the runtime the board keeps for the whole session),
-+// never a copy, so the pointer stays good and what is read through it is
-+// always what the board holds now. The embedder lists them (ChimeraKept*),
-+// copies a project's saved file into the array before the first frame, and
-+// hands the array to the frontend as save data when it is asked.
-+struct ChimeraKeptFile
-+{
-+  char name[48];
-+  void* data;
-+  size_t size;
-+};
-+static ChimeraKeptFile s_chimera_kept[16];
-+static int s_chimera_kept_count;
-+
++// The guest keeps NVRAM in the board's own state. The adapter enumerates
++// live components through System, so even a temporary write buffer is safe.
 +static bool ChimeraIsKeptPath(const char* path)
 +{
-+  return (path && std::strstr(path, "nvram") != nullptr);
-+}
-+
-+static bool ChimeraKeep(const char* path, const void* data, size_t size)
-+{
-+  const char* const name = ChimeraFlatName(path);
-+  for (int i = 0; i < s_chimera_kept_count; i++)
-+  {
-+    if (std::strcmp(s_chimera_kept[i].name, name) == 0)
-+    {
-+      s_chimera_kept[i].data = const_cast<void*>(data);
-+      s_chimera_kept[i].size = size;
-+      return true;
-+    }
-+  }
-+  if (s_chimera_kept_count >= static_cast<int>(std::size(s_chimera_kept)))
-+    return false;
-+  ChimeraKeptFile& kept = s_chimera_kept[s_chimera_kept_count++];
-+  std::snprintf(kept.name, sizeof(kept.name), "%s", name);
-+  kept.data = const_cast<void*>(data);
-+  kept.size = size;
-+  return true;
-+}
-+
-+extern "C" int ChimeraKeptCount(void)
-+{
-+  return s_chimera_kept_count;
-+}
-+extern "C" const char* ChimeraKeptName(int i)
-+{
-+  return (i >= 0 && i < s_chimera_kept_count) ? s_chimera_kept[i].name : "";
-+}
-+extern "C" void* ChimeraKeptData(int i, size_t* size)
-+{
-+  if (i < 0 || i >= s_chimera_kept_count)
-+  {
-+    *size = 0;
-+    return nullptr;
-+  }
-+  *size = s_chimera_kept[i].size;
-+  return s_chimera_kept[i].data;
++  return path && std::strstr(path, "nvram/") != nullptr;
 +}
 +#else
 +#define CHIMERA_FLATTEN(name) ((void)0)
@@ -178,7 +116,7 @@ index c575fc4..4022f57 100644
  #ifdef _WIN32
    const std::wstring wfilename = GetWin32Path(filename);
    const std::wstring wmode = StringUtil::UTF8StringToWideString(mode);
-@@ -1019,6 +1161,11 @@ std::FILE* FileSystem::OpenCFile(const char* filename, const char* mode, Error*
+@@ -1019,6 +1099,11 @@ std::FILE* FileSystem::OpenCFile(const char* filename, const char* mode, Error*
  
  std::FILE* FileSystem::OpenExistingOrCreateCFile(const char* filename, s32 retry_ms, Error* error /*= nullptr*/)
  {
@@ -190,7 +128,7 @@ index c575fc4..4022f57 100644
  #ifdef _WIN32
    const std::wstring wfilename = GetWin32Path(filename);
    if (wfilename.empty())
-@@ -1110,6 +1257,14 @@ std::FILE* FileSystem::OpenExistingOrCreateCFile(const char* filename, s32 retry
+@@ -1110,6 +1195,14 @@ std::FILE* FileSystem::OpenExistingOrCreateCFile(const char* filename, s32 retry
  
  int FileSystem::OpenFDFile(const char* filename, int flags, int mode, Error* error)
  {
@@ -205,7 +143,7 @@ index c575fc4..4022f57 100644
  #ifdef _WIN32
    const std::wstring wfilename(GetWin32Path(filename));
    if (!wfilename.empty())
-@@ -1126,6 +1281,14 @@ int FileSystem::OpenFDFile(const char* filename, int flags, int mode, Error* err
+@@ -1126,6 +1219,14 @@ int FileSystem::OpenFDFile(const char* filename, int flags, int mode, Error* err
  
  std::FILE* FileSystem::OpenSharedCFile(const char* filename, const char* mode, FileShareMode share_mode, Error* error)
  {
@@ -220,7 +158,7 @@ index c575fc4..4022f57 100644
  #ifdef _WIN32
    const std::wstring wfilename = GetWin32Path(filename);
    const std::wstring wmode = StringUtil::UTF8StringToWideString(mode);
-@@ -1216,6 +1379,10 @@ void FileSystem::AtomicRenamedFileDeleter::discard()
+@@ -1216,6 +1317,10 @@ void FileSystem::AtomicRenamedFileDeleter::discard()
  FileSystem::AtomicRenamedFile FileSystem::CreateAtomicRenamedFile(std::string filename, const char* mode,
                                                                    Error* error /*= nullptr*/)
  {
@@ -231,18 +169,29 @@ index c575fc4..4022f57 100644
    if (filename.empty())
    {
      Error::SetStringView(error, "Missing destination filename.");
-@@ -1549,6 +1716,10 @@ std::optional<std::string> FileSystem::ReadFileToString(std::FILE* fp, Error* er
+@@ -1258,6 +1363,10 @@ FileSystem::AtomicRenamedFile FileSystem::CreateAtomicRenamedFile(std::string fi
+ bool FileSystem::WriteAtomicRenamedFile(std::string filename, const void* data, size_t data_length,
+                                         Error* error /*= nullptr*/)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  if (ChimeraIsKeptPath(filename.c_str()))
++    return true;
++#endif
+   AtomicRenamedFile fp = CreateAtomicRenamedFile(std::move(filename), "wb", error);
+   if (!fp)
+     return false;
+@@ -1549,6 +1658,10 @@ std::optional<std::string> FileSystem::ReadFileToString(std::FILE* fp, Error* er
  
  bool FileSystem::WriteBinaryFile(const char* filename, const void* data, size_t data_length, Error* error)
  {
 +#ifdef CHIMERA_FLAT_FILESYSTEM
 +  if (ChimeraIsKeptPath(filename))
-+    return ChimeraKeep(filename, data, data_length);
++    return true;
 +#endif
    ManagedCFilePtr fp = OpenManagedCFile(filename, "wb", error);
    if (!fp)
      return false;
-@@ -2362,6 +2533,13 @@ static u32 RecursiveFindFiles(const char* OriginPath, const char* ParentPath, co
+@@ -2362,6 +2475,13 @@ static u32 RecursiveFindFiles(const char* OriginPath, const char* ParentPath, co
  
  bool FileSystem::FindFiles(const char* path, const char* pattern, u32 flags, FindResultsArray* results)
  {
@@ -256,7 +205,7 @@ index c575fc4..4022f57 100644
    // clear result array
    if (!(flags & FILESYSTEM_FIND_KEEP_ARRAY))
      results->clear();
-@@ -2398,6 +2576,7 @@ bool FileSystem::FindFiles(const char* path, const char* pattern, u32 flags, Fin
+@@ -2398,6 +2518,7 @@ bool FileSystem::FindFiles(const char* path, const char* pattern, u32 flags, Fin
  
  bool FileSystem::StatFile(const char* path, struct stat* st)
  {
@@ -264,7 +213,7 @@ index c575fc4..4022f57 100644
    return stat(path, st) == 0;
  }
  
-@@ -2412,6 +2591,7 @@ bool FileSystem::StatFile(std::FILE* fp, struct stat* st)
+@@ -2412,6 +2533,7 @@ bool FileSystem::StatFile(std::FILE* fp, struct stat* st)
  
  bool FileSystem::StatFile(const char* path, FILESYSTEM_STAT_DATA* sd)
  {
@@ -272,7 +221,7 @@ index c575fc4..4022f57 100644
    // stat file
    struct stat sysStatData;
    if (stat(path, &sysStatData) < 0)
-@@ -2449,6 +2629,11 @@ bool FileSystem::StatFile(std::FILE* fp, FILESYSTEM_STAT_DATA* sd)
+@@ -2449,6 +2571,11 @@ bool FileSystem::StatFile(std::FILE* fp, FILESYSTEM_STAT_DATA* sd)
  
  bool FileSystem::FileExists(const char* path)
  {
@@ -284,7 +233,7 @@ index c575fc4..4022f57 100644
    struct stat sysStatData;
    if (stat(path, &sysStatData) < 0)
      return false;
-@@ -2461,6 +2646,9 @@ bool FileSystem::FileExists(const char* path)
+@@ -2461,6 +2588,9 @@ bool FileSystem::FileExists(const char* path)
  
  bool FileSystem::DirectoryExists(const char* path)
  {
@@ -294,7 +243,7 @@ index c575fc4..4022f57 100644
    struct stat sysStatData;
    if (stat(path, &sysStatData) < 0)
      return false;
-@@ -2470,6 +2658,9 @@ bool FileSystem::DirectoryExists(const char* path)
+@@ -2470,6 +2600,9 @@ bool FileSystem::DirectoryExists(const char* path)
  
  bool FileSystem::IsRealDirectory(const char* path)
  {
@@ -304,7 +253,7 @@ index c575fc4..4022f57 100644
    struct stat sysStatData;
    if (lstat(path, &sysStatData) < 0)
      return false;
-@@ -2479,6 +2670,9 @@ bool FileSystem::IsRealDirectory(const char* path)
+@@ -2479,6 +2612,9 @@ bool FileSystem::IsRealDirectory(const char* path)
  
  bool FileSystem::IsDirectoryEmpty(const char* path)
  {
@@ -314,7 +263,7 @@ index c575fc4..4022f57 100644
    DIR* pDir = opendir(path);
    if (pDir == nullptr)
      return true;
-@@ -2503,6 +2697,12 @@ bool FileSystem::IsDirectoryEmpty(const char* path)
+@@ -2503,6 +2639,12 @@ bool FileSystem::IsDirectoryEmpty(const char* path)
  
  bool FileSystem::CreateDirectory(const char* path, bool recursive, Error* error)
  {
@@ -327,7 +276,7 @@ index c575fc4..4022f57 100644
    // has a path
    const size_t pathLength = std::strlen(path);
    if (pathLength == 0)
-@@ -2581,6 +2781,10 @@ bool FileSystem::CreateDirectory(const char* path, bool recursive, Error* error)
+@@ -2581,6 +2723,10 @@ bool FileSystem::CreateDirectory(const char* path, bool recursive, Error* error)
  
  bool FileSystem::DeleteFile(const char* path, Error* error)
  {
@@ -338,7 +287,7 @@ index c575fc4..4022f57 100644
    struct stat sysStatData;
    if (stat(path, &sysStatData) != 0 || S_ISDIR(sysStatData.st_mode))
    {
-@@ -2599,6 +2803,10 @@ bool FileSystem::DeleteFile(const char* path, Error* error)
+@@ -2599,6 +2745,10 @@ bool FileSystem::DeleteFile(const char* path, Error* error)
  
  bool FileSystem::RenamePath(const char* old_path, const char* new_path, Error* error)
  {
@@ -349,7 +298,7 @@ index c575fc4..4022f57 100644
    if (rename(old_path, new_path) != 0)
    {
      const int err = errno;
-@@ -2611,6 +2819,9 @@ bool FileSystem::RenamePath(const char* old_path, const char* new_path, Error* e
+@@ -2611,6 +2761,9 @@ bool FileSystem::RenamePath(const char* old_path, const char* new_path, Error* e
  
  bool FileSystem::DeleteDirectory(const char* path)
  {
@@ -590,6 +539,58 @@ index a69f408..d769874 100644
    GQRuntimeState& runtime = *s_gq_runtime;
    u32 value;
    const u32 register_offset = offset & ~3U;
+diff --git a/src/core/arcade/systems/konami/system573/konami_system573_security.cpp b/src/core/arcade/systems/konami/system573/konami_system573_security.cpp
+index bcd3274..8f63500 100644
+--- a/src/core/arcade/systems/konami/system573/konami_system573_security.cpp
++++ b/src/core/arcade/systems/konami/system573/konami_system573_security.cpp
+@@ -655,14 +655,14 @@ bool X76F041::CommitPage()
+   // In a program-only sector a page may only add bits.
+   if ((SectorControl() & (X041_BCR_READ_ONLY | X041_BCR_PROGRAM_ONLY)) == X041_BCR_PROGRAM_ONLY)
+   {
+-    for (u32 i = 0; i < PAGE_SIZE; i++)
++    for (u32 i = 0; i < EEPROM_PAGE_SIZE; i++)
+     {
+       if ((m_image[ARRAY_OFFSET + ArrayIndex(i)] & ~m_buffer[i]) != 0)
+         return false;
+     }
+   }
+ 
+-  for (u32 i = 0; i < PAGE_SIZE; i++)
++  for (u32 i = 0; i < EEPROM_PAGE_SIZE; i++)
+   {
+     u8& cell = m_image[ARRAY_OFFSET + ArrayIndex(i)];
+     if (cell != m_buffer[i])
+@@ -700,7 +700,7 @@ bool X76F041::OnReceivedByte(u8 value)
+ 
+     case Phase::WritePage:
+       m_buffer[m_index++] = value;
+-      if (m_index < PAGE_SIZE)
++      if (m_index < EEPROM_PAGE_SIZE)
+         return true;
+       m_index = 0;
+       return CommitPage();
+@@ -1444,7 +1444,7 @@ bool X76F041::DoDeviceState(StateWrapper& sw)
+     {
+       case Phase::Password:
+       case Phase::WritePage:
+-        return m_index < PAGE_SIZE;
++        return m_index < EEPROM_PAGE_SIZE;
+       case Phase::ProgramPassword:
+         return m_index < 2 * PASSWORD_SIZE;
+       case Phase::WriteRegisters:
+diff --git a/src/core/arcade/systems/konami/system573/konami_system573_security.h b/src/core/arcade/systems/konami/system573/konami_system573_security.h
+index 66835a4..d8c1f92 100644
+--- a/src/core/arcade/systems/konami/system573/konami_system573_security.h
++++ b/src/core/arcade/systems/konami/system573/konami_system573_security.h
+@@ -262,7 +262,7 @@ public:
+   static constexpr u32 ARRAY_OFFSET = 36;
+   static constexpr u32 ARRAY_SIZE = 512;
+   static constexpr u32 PASSWORD_SIZE = 8;
+-  static constexpr u32 PAGE_SIZE = 8;
++  static constexpr u32 EEPROM_PAGE_SIZE = 8;
+ 
+   static constexpr u8 REG_BCR1 = 0;
+   static constexpr u8 REG_BCR2 = 1;
 diff --git a/src/core/bus.cpp b/src/core/bus.cpp
 index 9f7af64..89b357c 100644
 --- a/src/core/bus.cpp
@@ -903,7 +904,7 @@ index 323c008..a8cf867 100644
      default:
        return GPUDevice::GetPreferredAPI();
 diff --git a/src/core/system.cpp b/src/core/system.cpp
-index ba81e56..55a5529 100644
+index ba81e56..1091b39 100644
 --- a/src/core/system.cpp
 +++ b/src/core/system.cpp
 @@ -110,10 +110,12 @@ Log_SetChannel(System);
@@ -951,7 +952,52 @@ index ba81e56..55a5529 100644
    }
  
    Error error;
-@@ -6630,8 +6649,10 @@ bool System::PresentDisplay(bool skip_present, bool explicit_present)
+@@ -5698,6 +5717,44 @@ void System::GetArcadeNVRAMComponents(std::vector<Arcade::SaveState::NVRAMCompon
+   s_arcade_machine_handler->GetNVRAMComponents(components);
+ }
+ 
++#ifdef CHIMERA_WATERBOX
++// Ask the active board at the time of the request. A reset or a state load
++// can replace backing storage, and a file write may only see a temporary.
++static const auto& ChimeraComponents()
++{
++  static std::vector<Arcade::SaveState::NVRAMComponent> components;
++  components.clear();
++  if (s_arcade_machine_handler)
++    System::GetArcadeNVRAMComponents(&components);
++  return components;
++}
++
++extern "C" int ChimeraKeptCount()
++{
++  return static_cast<int>(ChimeraComponents().size());
++}
++
++extern "C" const char* ChimeraKeptName(int i)
++{
++  static std::string name;
++  const auto& parts = ChimeraComponents();
++  name = (i >= 0 && static_cast<size_t>(i) < parts.size()) ? parts[i].id : std::string_view{};
++  return name.c_str();
++}
++
++extern "C" void* ChimeraKeptData(int i, size_t* size)
++{
++  const auto& parts = ChimeraComponents();
++  if (i < 0 || static_cast<size_t>(i) >= parts.size())
++  {
++    *size = 0;
++    return nullptr;
++  }
++  *size = parts[i].contents.size();
++  return const_cast<u8*>(parts[i].contents.data());
++}
++#endif
++
+ bool System::DoArcadeState(StateWrapper& sw)
+ {
+   std::string handler_id = s_arcade_handler_id;
+@@ -6630,8 +6687,10 @@ bool System::PresentDisplay(bool skip_present, bool explicit_present)
    }
    else
    {

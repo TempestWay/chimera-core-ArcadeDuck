@@ -27,8 +27,9 @@
 
 // ---- the build's name: a package is its commit, and says so itself ------------
 
-const char* g_scm_version_id_str = "chimera";
-const char* g_scm_version_str = "chimera";
+const char* g_scm_version_id_str = "1.0.0";
+const char* g_scm_version_str = "1.0.0";
+const char* g_scm_build_str = "Chimera";
 
 // ---- a cabinet's outputs --------------------------------------------------------
 

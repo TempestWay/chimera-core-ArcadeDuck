@@ -140,6 +140,8 @@ native_inc = meson.is_cross_build() ? [] : [include_directories('waterbox/native
     ad / 'dep/ffmpeg/include',
     ad / 'dep/vulkan/include',
     ad / 'dep/minizip/include',
+    ad / 'dep/pl_mpeg/include',
+    ad / 'dep/libmpeg2/include',
     'extern/zlib',
     'extern/zstd/lib',
     'waterbox',

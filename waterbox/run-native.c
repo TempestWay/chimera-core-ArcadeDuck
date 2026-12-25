@@ -1,6 +1,6 @@
 /* run-native.c - the native reference for the equivalence gate.
  *
- * Links the SAME cinterface.cpp + DuckStation objects the guest build uses
+ * Links the SAME cinterface.cpp + ArcadeDuck objects the guest build uses
  * (emulibc degraded to malloc by native-shim/) and drives the exports
  * directly. The work dir holds the same files the sandbox would see mounted:
  * the rom under its real name, plus optional "slots" and "settings" JSON.

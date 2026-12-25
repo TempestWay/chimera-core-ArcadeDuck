@@ -5,12 +5,12 @@
   "note": "ArcadeDuck 1.0.0 with the Chimera integration.",
   "components": [
     {
-      "name": "chimera-core-duckstation (integration)",
-      "license": "MIT, and the emulators' terms (GPL-3.0) for patches/, patches-arcade/, waterbox/host.cpp and waterbox/audio-stream.cpp",
-      "url": "https://github.com/ToolAssisted-run/chimera-core-duckstation",
+      "name": "ArcadeDuck integration",
+      "license": "MIT and GPL-3.0 for the patches and derived adapter files",
+      "url": "https://github.com/TempestWay/chimera-core-ArcadeDuck",
       "commit": "{selfCommit}",
       "file": "LICENSE",
-      "sourceUrl": "https://github.com/ToolAssisted-run/chimera-core-duckstation/archive/{commit}.tar.gz"
+      "sourceUrl": "https://github.com/TempestWay/chimera-core-ArcadeDuck/archive/{commit}.tar.gz"
     },
     {
       "name": "ArcadeDuck",
@@ -19,7 +19,7 @@
       "commit": "{submodule:extern/arcadeduck}",
       "file": "extern/arcadeduck/LICENSE",
       "sourceUrl": "https://github.com/StillJC/ArcadeDuck/archive/{commit}.tar.gz",
-      "note": "The arcade boards: Sony ZN-1 and ZN-2, Namco System 11, Konami GV and GQ. A derivative of DuckStation's last GPL-3.0 commit, compiled whole beside it. Its record of the boards and their rom sets (data/resources/arcadedb.yaml) is compiled into the core. Its own notice is NOTICE in its repository, and the licences of what it bundles are in its THIRD-PARTY-LICENSES.txt, which travels with this package."
+      "note": "ArcadeDuck v1.0.0, derived from GPL DuckStation. See NOTICE and THIRD-PARTY-LICENSES.txt."
     },
     {
       "name": "ArcadeDuck third-party notices",
@@ -141,6 +141,18 @@
       "url": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
       "file": "extern/arcadeduck/dep/vulkan/include/vulkan/vk_mem_alloc.h",
       "note": "One header, carried in DuckStation's tree beside the Khronos Vulkan headers (Apache-2.0) it is compiled against. Its licence is the comment at its top."
+    },
+    {
+      "name": "libmpeg2",
+      "license": "GPL-2.0-or-later",
+      "file": "extern/arcadeduck/dep/libmpeg2/COPYING",
+      "url": "https://github.com/StillJC/ArcadeDuck"
+    },
+    {
+      "name": "PL_MPEG",
+      "license": "MIT",
+      "file": "extern/arcadeduck/dep/pl_mpeg/UPSTREAM.txt",
+      "url": "https://github.com/StillJC/ArcadeDuck"
     }
   ]
 }

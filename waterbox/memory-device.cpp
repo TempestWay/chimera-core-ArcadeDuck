@@ -1,6 +1,6 @@
 // A graphics device made of memory.
 //
-// DuckStation's software renderer draws into the console's VRAM, an array of
+// ArcadeDuck's software renderer draws into the console's VRAM, an array of
 // its own - and then, to SHOW it, converts the visible rectangle into a
 // texture on a GPU device, because on a desktop the last step is always a
 // window. A core has no window. This is the device that step is given: its

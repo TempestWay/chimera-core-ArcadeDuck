@@ -1,7 +1,7 @@
-// The parts of DuckStation that talk to a person, for a core that has a
+// The parts of ArcadeDuck that talk to a person, for a core that has a
 // frontend already. Every function here is one upstream's own sources call
 // and this build does not compile the definition of (waterbox/sources.sh says
-// which files and why). They are answered the way a desktop DuckStation with
+// which files and why). They are answered the way a desktop ArcadeDuck with
 // the feature turned off would answer.
 
 #include "scmversion/scmversion.h"
@@ -12,11 +12,11 @@
 // (build-package.sh), and a string that changed with every build would make
 // two builds of one commit differ.
 //
-// This file is compiled once for each emulator, and each says its own pin.
-const char* g_scm_hash_str = "1e3f7ad3a3f6a96697274da9a46f68c8ac558070";
+// Matches the pinned ArcadeDuck release.
+const char* g_scm_hash_str = "5afb4e04e8d1c232afc0e0d008e124bc1779cf66";
 const char* g_scm_branch_str = "chimera";
-const char* g_scm_tag_str = "arcadeduck-1e3f7ad";
-const char* g_scm_date_str = "2026-09-27T09:18:12-0400";
+const char* g_scm_tag_str = "v1.0.0";
+const char* g_scm_date_str = "2026-12-19T12:43:01-0500";
 
 BEGIN_HOTKEY_LIST(g_common_hotkeys)
 END_HOTKEY_LIST()
@@ -63,9 +63,6 @@ bool Achievements::ConfirmSystemReset()
 bool Achievements::Shutdown(bool allow_cancel)
 {
   return true;
-}
-void Achievements::OnSystemPaused(bool paused)
-{
 }
 void Achievements::FrameUpdate()
 {

@@ -1,34 +1,5 @@
 #!/usr/bin/env python3
-"""Writes a .chimeraProject for chimera-run and the frontend to open headless.
-
-A project is what Chimera actually hands the core: the files in their slots
-(order = swap order), a value for every declared setting, and an input log in
-the machine's own button names. A disc arrives through the "slots" file under
-its own name, with the files a cue sheet refers to mounted beside it - which
-the bare-image path never exercises.
-
-With no slot argument the console has an empty tray, and boots to its own
-menu.
-
-usage: make-project.py <package> <out.chimeraProject> <frames> [--set=<setting>=<value> ...]
-                       [--idle-row=<row>] [--arcadedb=<arcadedb.yaml>] [--firmware=<id>=<file>]
-                       [--press=<frame>:<count>:<button> ...] [<slot=file> ...]
-
-A file a cue sheet names goes in as support=<file>. --press holds a button,
-by the name the package declares ("P1 Cross"), for <count> frames from
-<frame>: the row of frame N is what the pad says while frame N runs, as
-run-native's --press has it.
-
-A movie's row has a column for every control the MACHINE has, which is not
-every control the package declares: a port with nothing in it has none, a
-digital pad has no sticks, and the disc selector exists only when there is
-more than one disc. Only the core knows, so the row is not guessed here:
-this script restates the core's rule (which wires are live for these settings
-and files) and makes both the LogKey and the rows from it. --idle-row is a row
-the engine itself recorded for the same settings and files (chimera-run
---project <a project of 0 frames> --frames 1 --record <file>); given one, the
-script stops if the row it worked out is not that row.
-"""
+"""Create an arcade project with the active panel controls and firmware hashes."""
 import hashlib
 import json
 import os
@@ -125,47 +96,31 @@ def main():
     for first, count, name in presses:
         if name not in buttons:
             sys.exit("make-project.py: this machine declares no button named " + name)
-    arcade = system_id != "PS1"
+    if arcadedb is None:
+        sys.exit("make-project.py: an arcade project needs --arcadedb=<arcadedb.yaml>")
+    import yaml
+    db = yaml.load(open(arcadedb, encoding="utf-8"), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    sets = [f["name"] for f in files if f["slot"] == "romset" and f["name"].lower().endswith(".zip")]
+    if not sets:
+        sys.exit("make-project.py: an arcade project needs romset=<set>.zip")
+    game = db["games"].get(os.path.splitext(sets[0])[0])
+    if game is None:
+        sys.exit("make-project.py: %s is not in the arcade database" % sets[0])
+    spelled = {"Up": "Up", "Down": "Down", "Left": "Left", "Right": "Right", "Start": "Start", "Coin": "Coin",
+               "Trigger": "Trigger", "Reload": "Reload", "GunX": "Gun X", "GunY": "Gun Y"}
+    spelled.update({"Button%d" % n: "Button %d" % n for n in range(1, 7)})
+    live_names = {"Service", "Test"}
+    for i, port in enumerate(game.get("controls", {}).get("ports", [])):
+        if port.get("type", "none") == "none":
+            continue
+        layout = db["controlLayouts"].get(port.get("layout", ""))
+        keys = [b["key"] for b in layout["bindings"]] if layout else list(spelled)
+        for key in keys + ["Start", "Coin"]:
+            if key in spelled:
+                live_names.add("P%d %s" % (i + 1, spelled[key]))
+        if port["type"] == "lightgun":
+            live_names |= {"P%d Gun X" % (i + 1), "P%d Gun Y" % (i + 1)}
 
-    # An arcade panel's live wires are the cabinet's, and the core reads them
-    # from ArcadeDuck's record of the game (waterbox/machine-arcade.inc,
-    # DescribePanel). That rule, restated from the same record: Service and
-    # Test always; per port the controls its layout names, a Start button and
-    # a coin slot; a gun's aim where the port is a gun.
-    if arcade:
-        if arcadedb is None:
-            sys.exit("make-project.py: an arcade project needs --arcadedb=<arcadedb.yaml>")
-        import yaml
-        db = yaml.safe_load(open(arcadedb))
-        sets = [f["name"] for f in files if f["slot"] == "romset" and f["name"].lower().endswith(".zip")]
-        if not sets:
-            sys.exit("make-project.py: an arcade project needs romset=<set>.zip")
-        game = db["games"].get(os.path.splitext(sets[0])[0])
-        if game is None:
-            sys.exit("make-project.py: %s is not in the arcade database" % sets[0])
-        spelled = {"Up": "Up", "Down": "Down", "Left": "Left", "Right": "Right", "Start": "Start", "Coin": "Coin",
-                   "Trigger": "Trigger", "Reload": "Reload", "GunX": "Gun X", "GunY": "Gun Y"}
-        spelled.update({"Button%d" % n: "Button %d" % n for n in range(1, 7)})
-        live_names = {"Service", "Test"}
-        for i, port in enumerate(game.get("controls", {}).get("ports", [])):
-            if port.get("type", "none") == "none":
-                continue
-            layout = db["controlLayouts"].get(port.get("layout", ""))
-            keys = [b["key"] for b in layout["bindings"]] if layout else list(spelled)
-            for key in keys + ["Start", "Coin"]:
-                if key in spelled:
-                    live_names.add("P%d %s" % (i + 1, spelled[key]))
-            if port["type"] == "lightgun":
-                live_names |= {"P%d Gun X" % (i + 1), "P%d Gun Y" % (i + 1)}
-
-    # Which of the declared controls THIS machine has. The frontend reads a
-    # movie's rows by its LogKey, and the engine writes a row with a column
-    # for every control the core says is live (IsButtonActive, IsAxisActive)
-    # and no other - so key and row are both made from the same list, and the
-    # list is the core's rule (waterbox/cinterface.cpp), restated: Reset
-    # always, the lid with a disc, the selector with several; nothing for an
-    # empty socket, and for each controller the controls that controller has.
-    discs = sum(1 for f in files if f["slot"] == "disc")
 
     def player_of(name):
         if len(name) > 2 and name[0] in "Pp" and name[1].isdigit():
@@ -173,38 +128,7 @@ def main():
         return 0
 
     def live(name):
-        if arcade:
-            return name in live_names
-        port = player_of(name)
-        if port == 0:
-            if name == "Reset":
-                return True
-            if name == "Disc Swap":
-                return discs > 0
-            return discs > 1
-        # the socket: P1 and P2 are the ports, P3..P5 a multitap's 1B 1C 1D,
-        # P6..P8 the other's 2B 2C 2D - and those are there only with the tap
-        key = ("port1", "port2", "port1b", "port1c", "port1d", "port2b", "port2c", "port2d")[port - 1]
-        tap = settings.get("multitap", "none")
-        if 3 <= port <= 5 and tap not in ("port1", "both"):
-            return False
-        if port >= 6 and tap not in ("port2", "both"):
-            return False
-        kind = settings.get(key, "none")
-        control = name.split(" ", 1)[1]
-        pad = ("Up", "Down", "Left", "Right", "Start", "Select", "Square", "Cross", "Circle", "Triangle",
-               "L1", "R1", "L2", "R2")
-        has = {
-            "digital": pad,
-            "dualshock": pad + ("L3", "R3", "Analog", "Left Stick X", "Left Stick Y", "Right Stick X", "Right Stick Y"),
-            "negcon": ("Up", "Down", "Left", "Right", "Start", "A", "B", "R", "Twist", "I", "II", "L"),
-            "guncon": ("Trigger", "A", "B", "Shoot Offscreen", "Gun X", "Gun Y"),
-            "justifier": ("Trigger", "Start", "Back", "Shoot Offscreen", "Gun X", "Gun Y"),
-            "mouse": ("Mouse Left", "Mouse Right", "Mouse X", "Mouse Y"),
-        }
-        has["analogJoystick"] = has["dualshock"]
-        has["negconRumble"] = has["negcon"]
-        return control in has.get(kind, ())
+        return name in live_names
 
     # what a held button writes in its column: the package's own character
     mnemonics = inputs.get("mnemonics", {})
@@ -279,8 +203,8 @@ def main():
         firmware.append({"id": d["id"], "sha1": pinned})
 
     project = {
-        "id": "duckstation-gate-01",
-        "title": "PlayStation through Chimera",
+        "id": "arcadeduck-gate-01",
+        "title": "ArcadeDuck through Chimera",
         "core": {"name": cfg["coreName"], "version": cfg["version"], "sha1": sha1(package)},
         "rerecords": 0,
         "files": files,

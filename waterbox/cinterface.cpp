@@ -1,6 +1,6 @@
 // chimera-core-arcadeduck: the guest ABI.
 //
-// One file between DuckStation and the frontend: Init builds the machine out
+// One file between ArcadeDuck and the frontend: Init builds the machine out
 // of what the project mounted, FrameAdvance runs it for exactly one frame, and
 // the rest hand over what that frame looked and sounded like and what the
 // machine's memory holds. The same file is compiled into the native reference
@@ -117,11 +117,7 @@ std::string g_rendererWanted = "software";
 
 // ---- the machine ---------------------------------------------------------------
 
-// This file is compiled twice: against extern/arcadeduck for the console, and
-// against extern/arcadeduck for the arcade boards (meson.build, "one binary,
-// two machines"). What differs between them - what is plugged in, what is
-// booted, what is saved - is behind these, in machine-console.inc and
-// machine-arcade.inc.
+// Board and cabinet hooks are defined in machine-arcade.inc.
 void MachineApplySettings(SettingsInterface& si);
 bool MachineBoot(Error* error);
 void MachineBeforeFrame();
@@ -506,7 +502,7 @@ void ComposeFrame()
 void ApplySettings(SettingsInterface& si)
 {
   // Upstream's defaults first, so that anything not said below is what a
-  // fresh DuckStation would do.
+  // fresh ArcadeDuck would do.
   g_settings.Save(si, false);
 
   // The renderer. "software" needs no GPU of any kind and is the one the
@@ -520,7 +516,7 @@ void ApplySettings(SettingsInterface& si)
     // "opengl" and "opengl-hw" are one renderer. The second asks for a real
     // graphics card; whether there is one is the host's to say (SetGpuBridge),
     // and without one the softpipe draws, as it does for the first.
-    // "vulkan-hw" is the same hardware renderer on DuckStation's Vulkan
+    // "vulkan-hw" is the same hardware renderer on ArcadeDuck's Vulkan
     // device. That one has no softpipe behind it: with no Vulkan handed over
     // Init refuses, and says so.
     GPURenderer which = GPURenderer::HardwareOpenGL;
@@ -670,6 +666,7 @@ void SetFolders()
   EmuFolders::Bios = "./";
   EmuFolders::Cache = "./";
   EmuFolders::Cheats = "./";
+  EmuFolders::NVRAM = "./nvram";
   EmuFolders::Covers = "./";
   EmuFolders::Dumps = "./";
   EmuFolders::GameIcons = "./";

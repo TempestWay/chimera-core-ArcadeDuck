@@ -1,4 +1,4 @@
-// The guest's end of the GPU bridge: the context DuckStation's GL device
+// The guest's end of the GPU bridge: the context ArcadeDuck's GL device
 // thinks it is drawing into, when the drawing is actually happening on a real
 // GPU outside the sandbox.
 //
@@ -14,7 +14,7 @@
 // sandboxed guest cannot follow. It loads its entry points through glad over
 // this object's GetProcAddress, exactly as on a desktop - so glad asks the
 // DRIVER what version and extensions it has, through the bridge, and what
-// DuckStation believes about the GPU is what the GPU said.
+// ArcadeDuck believes about the GPU is what the GPU said.
 //
 // WHAT THIS COSTS: the GPU is outside the sandbox. It is outside the
 // savestate, outside this core's determinism, and different on every machine.

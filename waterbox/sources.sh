@@ -50,7 +50,7 @@ common_srcs() {
 
 util_srcs() {
 	find "$p/src/util" -maxdepth 1 -name '*.cpp' | grep -v \
-		-e "/audio_stream.cpp$" -e "/cubeb_audio_stream.cpp$" \
+		-e "/wasapi_" -e "/evdev_" -e "/audio_stream.cpp$" -e "/cubeb_audio_stream.cpp$" \
 		-e "/sdl_" -e "/xaudio2_" -e "/xinput_" -e "/dinput_" -e "/win32_" \
 		-e "/input_source.cpp$" \
 		-e "/image.cpp$" \
@@ -113,6 +113,7 @@ deps_srcs() {
 	d="$p/dep"
 	echo "$d/fmt/src/format.cc"
 	echo "$d/fmt/src/os.cc"
+	find "$d/libmpeg2/src" -name "*.c" | sort
 	echo "$d/xxhash/src/xxhash.c"
 	find "$d/rapidyaml/src" -name '*.cpp' | sort
 	find "$d/libchdr/src" -name '*.c' | sort

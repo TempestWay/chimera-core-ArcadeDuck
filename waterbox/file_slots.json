@@ -15,7 +15,7 @@
       "id": "boardmemory",
       "title": "slot.boardmemory",
       "min": 0,
-      "max": 4,
+      "max": 64,
       "formats": [
         "nv"
       ],

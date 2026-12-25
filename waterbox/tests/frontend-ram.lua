@@ -1,4 +1,4 @@
--- Frontend witness for the DuckStation package: run the core inside Chimera
+-- Frontend witness for the ArcadeDuck package: run the core inside Chimera
 -- for a fixed number of frames with nothing pressed, then dump the start of
 -- Main RAM. The driver compares that dump byte for byte against the native
 -- reference (run-native --dump-domain).
@@ -53,7 +53,7 @@ meta.metaPath = job.meta
 -- the body runs under xpcall: an error in it ends the run with a report
 -- instead of leaving the window waiting
 local function body()
-	if emu.getcorename() ~= "DuckStation" then
+	if emu.getcorename() ~= "ArcadeDuck" then
 		finish("ERROR", "wrong core: " .. tostring(emu.getcorename()))
 	end
 

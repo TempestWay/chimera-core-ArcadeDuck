@@ -1,4 +1,4 @@
-// The POSIX calls DuckStation makes that a sandbox has no system call for,
+// The POSIX calls ArcadeDuck makes that a sandbox has no system call for,
 // and the one glibc extension musl does not carry.
 //
 // A waterbox guest talks to the host through a small, deliberate surface: the
@@ -61,7 +61,7 @@ extern "C" int access(const char* path, int mode)
   return 0;
 }
 
-// Making a directory. DuckStation keeps its own house on a desktop - a folder
+// Making a directory. ArcadeDuck keeps its own house on a desktop - a folder
 // for memory cards, one for save states, one for screenshots - and creates
 // them if they are missing. The root is reported as already there, which is
 // true; anything else is refused as read-only, which is also true.

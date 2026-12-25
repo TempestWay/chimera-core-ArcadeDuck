@@ -1,6 +1,6 @@
 // An OpenGL that lives inside the sandbox.
 //
-// DuckStation's hardware renderer is the reason this core exists: internal
+// ArcadeDuck's hardware renderer is the reason this core exists: internal
 // resolution, PGXP, true colour, texture filtering are all its. It was
 // unreachable in a core because a core has no GPU and no driver - so this
 // build gives it one that is neither. Mesa's softpipe, compiled into the
