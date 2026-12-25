@@ -247,6 +247,9 @@ bool MachineBoot(Error* error)
     }
   }
 
+  if (g_game->id.starts_with("bldyror2"))
+    g_settingsLayer->SetStringValue("CPU", "ExecutionMode", Settings::GetCPUExecutionModeName(CPUExecutionMode::CachedInterpreter));
+
   DescribePanel(*g_settingsLayer);
   ArcadeInput::RegisterBindings(*g_settingsLayer, *g_settingsLayer);
 
