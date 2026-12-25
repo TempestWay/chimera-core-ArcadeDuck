@@ -97,7 +97,7 @@ index c575fc4..632be27 100644
 +// live components through System, so even a temporary write buffer is safe.
 +static bool ChimeraIsKeptPath(const char* path)
 +{
-+  return path && std::strstr(path, "nvram/") != nullptr;
++  return path && (std::strcmp(path, "./nvram") == 0 || std::strcmp(path, "nvram") == 0 || std::strstr(path, "nvram/") != nullptr);
 +}
 +#else
 +#define CHIMERA_FLATTEN(name) ((void)0)
