@@ -1,4 +1,4 @@
-# chimera-core-duckstation: DuckStation in miniBox's sandbox, as a Chimera core.
+# chimera-core-arcadeduck: DuckStation in miniBox's sandbox, as a Chimera core.
 #
 #   guest (core.wbx)   sh waterbox/setup-guest.sh
 #                      ninja -C build/meson-guest core.wbx
@@ -7,11 +7,11 @@
 #
 # Both flavors compile the SAME curated source set (waterbox/sources.sh) with
 # the SAME defines, and the equivalence gate compares them frame for frame.
-project('chimera-core-duckstation', 'c', 'cpp',
+project('chimera-core-arcadeduck', 'c', 'cpp',
   default_options: ['c_std=gnu11', 'cpp_std=c++20',
                     'optimization=2', 'debug=false', 'warning_level=0'])
 
-ds = 'extern/duckstation'
+ds = 'extern/arcadeduck'
 ds_abs = meson.current_source_dir() / ds
 
 # the submodule pin is pristine upstream; overlay the chimera patch set
@@ -111,28 +111,6 @@ add_project_arguments(['-fno-exceptions', '-fno-rtti', '-fpermissive'], language
 # weak symbols here, which that step can make local like the rest.
 add_project_arguments(['-fno-gnu-unique'], language: ['cpp'])
 
-inc = include_directories(
-  ds / 'src',
-  ds / 'dep/fmt/include',
-  ds / 'dep/fast_float/include',
-  ds / 'dep/simpleini/include',
-  ds / 'dep/imgui/include',
-  ds / 'dep/rapidyaml/include',
-  ds / 'dep/xxhash/include',
-  ds / 'dep/libchdr/include',
-  ds / 'dep/lzma/include',
-  ds / 'dep/xbyak/xbyak',
-  ds / 'dep/glad/include',
-  ds / 'dep/ffmpeg/include',
-  # the Vulkan headers and the allocator upstream builds against
-  ds / 'dep/vulkan/include',
-  'extern/zlib',
-  'extern/zstd/lib',
-  'waterbox',
-  'waterbox/stubs',
-  # resources.S assembles upstream's data files in by name
-  ds / 'data/resources',
-)
 # glslang, for the one function that asks it to compile a shader
 # (util/gpu_device.cpp). Its own headers and the build_info.h its CMake would
 # have generated.
@@ -141,34 +119,12 @@ inc_glslang = include_directories('extern/glslang', 'waterbox/glslang-include')
 add_project_arguments(['-I' + mb / 'source/gl', '-I' + meson.current_source_dir() / 'waterbox'], language: ['c', 'cpp'])
 
 sources_sh = files('waterbox/sources.sh')
-common_sources = files(run_command(sources_sh, 'common', env: sources_env, check: true).stdout().strip().split('\n'))
-util_sources = files(run_command(sources_sh, 'util', env: sources_env, check: true).stdout().strip().split('\n'))
-core_sources = files(run_command(sources_sh, 'core', env: sources_env, check: true).stdout().strip().split('\n'))
-dep_sources = files(run_command(sources_sh, 'deps', env: sources_env, check: true).stdout().strip().split('\n'))
-
-deps_lib = static_library('duckstation-deps', dep_sources, include_directories: inc)
-
 # Upstream's three libraries, each against the precompiled header upstream
 # gives it (src/common has none). A source here may use a name its own
 # includes never declare, because the header was always there first.
 pch_util = ['-include', 'util/pch.h']
 pch_core = ['-include', 'core/pch.h']
 native_inc = meson.is_cross_build() ? [] : [include_directories('waterbox/native-shim')]
-ds_common = static_library('duckstation-common', common_sources, include_directories: inc)
-ds_util = static_library('duckstation-util', util_sources, include_directories: [inc, inc_glslang], cpp_args: pch_util)
-ds_core = static_library('duckstation-core', core_sources, include_directories: inc, cpp_args: pch_core)
-ds_libs = [ds_core, ds_util, ds_common]
-
-# ---- the arcade boards: a second tree ---------------------------------------
-#
-# ArcadeDuck began as the console's pinned commit and is its own emulator now:
-# it took the console's pads and memory cards out and changed the bus, the
-# GPU and the system underneath its boards. So it is not patched into the
-# console - it is compiled WHOLE, from its own submodule, with the same flags
-# and the same source shape, and joined to the console at the end as one
-# object whose every name but one is local (see "one binary, two machines").
-arcade = get_option('arcade')
-if arcade
   ad = 'extern/arcadeduck'
   ad_abs = meson.current_source_dir() / ad
   inc_ad = include_directories(
@@ -205,8 +161,6 @@ if arcade
     c_args: ad_args, cpp_args: ad_args + pch_util)
   ad_core = static_library('arcadeduck-core', ad_core_sources, include_directories: inc_ad,
     c_args: ad_args, cpp_args: ad_args + pch_core)
-endif
-
 # What a sandbox answers differently from a desktop. Each file says what it
 # refuses and why; none of them patch upstream.
 #
@@ -226,8 +180,8 @@ machine_sources = files(
 if not recompiler
   machine_sources += files('waterbox/stubs/no-recompiler.cpp')
 endif
+dispatch_args = []
 dispatch_sources = files('waterbox/dispatch.c')
-dispatch_args = arcade ? ['-DCHIMERA_HAS_ARCADE'] : []
 if guest_gl
   # The GPU bridge's guest half: a wrapper per GL entry point that hands the
   # call to the host, and the context object upstream asks for. Compiled in
@@ -273,37 +227,17 @@ if guest_gl
     c_args: vk_bridge_args)
 endif
 
-# ---- one binary, two machines -------------------------------------------------
-#
-# Each emulator - its three libraries, its dependencies and its copy of the
-# adapter - is joined into one object whose only global name is its table of
-# the guest ABI (waterbox/machine.h, waterbox/link-machine.sh). The console's
-# was always linked the plain way and still could be; it goes through the same
-# step so that the two are built the same way and neither can lean on a name
-# of the other's by accident.
-shim_args = meson.is_cross_build() ? [] : ['-I' + mb / 'source/guest/include', '-I' + mb / 'extern/jsmn']
 link_machine = files('waterbox/link-machine.sh')
 cc_cmd = meson.get_compiler('c').cmd_array()
 
-console_adapter = static_library('console-adapter', machine_sources,
-  include_directories: [native_inc, inc],
-  c_args: shim_args, cpp_args: pch_core + shim_args)
-machines = [custom_target('console-machine',
-  output: 'console-machine.o',
-  input: [console_adapter, ds_core, ds_util, ds_common, deps_lib],
-  command: [link_machine, '@OUTPUT@', 'chimera_machine_console', cc_cmd, '--',
-    '@INPUT0@', '@INPUT1@', '@INPUT2@', '@INPUT3@', '--', '@INPUT4@'])]
-if arcade
   arcade_adapter = static_library('arcade-adapter', machine_sources + files('waterbox/stubs/arcade.cpp'),
     include_directories: [native_inc, inc_ad],
     c_args: ad_args + shim_args, cpp_args: ad_args + pch_core + shim_args)
-  machines += custom_target('arcade-machine',
+  machines = custom_target('arcade-machine',
     output: 'arcade-machine.o',
     input: [arcade_adapter, ad_core, ad_util, ad_common, ad_deps_lib],
     command: [link_machine, '@OUTPUT@', 'chimera_machine_arcade', cc_cmd, '--',
       '@INPUT0@', '@INPUT1@', '@INPUT2@', '@INPUT3@', '--', '@INPUT4@'])
-endif
-
 if meson.is_cross_build()
   # ---- the guest: core.wbx --------------------------------------------------
   mbdir = meson.get_external_property('minibox_dir')

@@ -60,9 +60,6 @@ typedef struct ChimeraMachine
 	int32_t (*GetDriveMediaInserted)(int32_t i);
 } ChimeraMachine;
 
-/* the console: always there */
-extern const ChimeraMachine chimera_machine_console;
-/* the arcade boards: in a core built with -Darcade=true */
 extern const ChimeraMachine chimera_machine_arcade;
 
 #ifdef __cplusplus

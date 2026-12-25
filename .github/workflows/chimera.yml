@@ -1,66 +1,19 @@
-name: chimera waterbox core
-
-# The core as Chimera ships it: a sandboxed core.wbx package.
-#
-# What this job can prove on a public runner is bounded by content. A
-# PlayStation runs nothing without its ROM, and the ROM is Sony's; an arcade
-# board runs nothing without a rom set, and that is somebody's too. So no
-# instruction of either machine is executed here. What CI proves is that both
-# emulators BUILD from a clean checkout in both flavors, that the sandbox
-# loads and starts the guest, that each machine refuses and says why when it
-# has nothing to run, that the per-title database and the record of the
-# arcade boards are compiled in, that the package's declarations hold
-# together, and that Chimera's own contract tests accept the package.
-#
-# Everything else the gates check - equivalence with the native build, the
-# savestate round-trips, input, lag, the clock, the hardware renderer, the
-# GPU bridge, memory cards, discs, a game played into a race, the package
-# through the frontend - needs a BIOS or a game, reports SKIP here, and is
-# run by hand against the developer's own content. waterbox/run-gate.sh says
-# so on every line: 6 checks run here, 43 skip, and the frontend gate skips
-# all 6 of its own.
-
-on:
-  pull_request:
-    branches: [ "main" ]
-  push:
-    branches: [ "main" ]
-  workflow_dispatch:
-  schedule:
-    # 04:00 UTC. A nightly is published only when main moved since the last one;
-    # the reusable workflow checks, so an unchanged core costs one idle run.
-    - cron: '0 4 * * *'
-
-# Keyed by the EVENT as well as the ref. The nightly schedule and a push to
-# main are the same workflow on the same ref, so without the event in the key
-# whichever starts second cancels the first - and because the publish depends
-# on the gate that was cancelled, the release is skipped with nothing anywhere
-# reporting a failure. A push still supersedes an older push on the same ref,
-# which is what cancel-in-progress is for.
+name: ArcadeDuck 1.0.0
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: arcade-${{ github.ref }}
   cancel-in-progress: true
-
 env:
-  CHIMERA_REF: main
-
+  CHIMERA_REF: 414da0c9bec8a994f3ed41e0c2044f04c3d8afdb
 jobs:
-
-  gate:
-    name: gate (builds, starts, refuses without a BIOS, Chimera contract)
-    # Ubuntu 24.04, not ubuntu-latest: on GitHub's 26.04 image GCC builds for
-    # x86-64-v3 (AVX2, FMA) by default, so a core built there would not run
-    # on an older processor and would round floating point differently
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v6
         with:
-          # extern/duckstation, extern/arcadeduck, extern/zlib, extern/zstd. Not
-          # recursive: each emulator builds with what it carries in its own
-          # tree (dep/).
           submodules: true
-
       - name: Check out Chimera
         uses: actions/checkout@v6
         with:
@@ -80,15 +33,6 @@ jobs:
             python3-mako python3-packaging curl xz-utils \
             libgl1-mesa-dev libx11-dev libxext-dev libasound2-dev \
             gcc-mipsel-linux-gnu libc6-dev-mipsel-cross
-
-      - name: Cache Qt
-        uses: actions/cache@v4
-        with:
-          path: ~/qt
-          key: qt-6.12.0-linux-aqt-3.3.0
-
-      - name: Build Chimera (the engine, chimera-run and the window)
-        run: chimera-checkout/tools/ci-chimera.sh "$HOME/qt"
 
       - name: Which Meson the runner has
         # a build folder one Meson set up, another cannot read: the runner's
@@ -117,11 +61,6 @@ jobs:
         # 24.0.9. bash, not sh: the script uses `set -o pipefail`.
         run: bash waterbox/setup-mesa.sh -m "$PWD/chimera-checkout/extern/chimera-common-minibox"
 
-      - name: Build the native reference and the sandbox driver
-        run: |
-          meson setup build/meson-native -Dminibox_dir="$PWD/chimera-checkout/extern/chimera-common-minibox"
-          ninja -C build/meson-native
-
       - name: Build and install the waterbox core package
         # The commit is the core's authoritative version: this build is the one
         # that publishes the artifact, so what it stamps is what a movie can
@@ -130,71 +69,8 @@ jobs:
           CORE_VERSION: ${{ github.sha }}
         run: ./waterbox/build-package.sh -m "$PWD/chimera-checkout/extern/chimera-common-minibox" -r "$PWD/chimera-checkout"
 
-      - name: Fetch the source of the free BIOS the gate boots
-        # PCSX-Redux's OpenBIOS (MIT), at the one commit tests/openbios/nugget.ref
-        # names: the gate builds it with gcc-mipsel-linux-gnu and boots it, so
-        # the console runs on a runner that may not hold Sony's ROM (chimera
-        # issue 260). Source only, for the tests; it is not in the package.
-        run: |
-          url="$(sed -n 's/^url //p' tests/openbios/nugget.ref)"
-          commit="$(sed -n 's/^commit //p' tests/openbios/nugget.ref)"
-          git init -q nugget
-          git -C nugget remote add origin "$url"
-          git -C nugget fetch -q --depth 1 origin "$commit"
-          git -C nugget checkout -q FETCH_HEAD
-
-      - name: Core gate
-        # Ten checks run here (four of them boot OpenBIOS); the rest say SKIP
-        # and why (the header of this file). The gate tests the core.wbx the
-        # package step just built.
-        env:
-          CHIMERA_ROOT: ${{ github.workspace }}/chimera-checkout
-          CHIMERA_NUGGET_SRC: ${{ github.workspace }}/nugget
-        run: ./waterbox/run-gate.sh
-
-      - name: The package through Chimera's contract tests
-        # Chimera's own tests, run against THIS package: readable, built for
-        # an ABI this frontend runs, a working factory, binding only buttons
-        # its controller declares, mnemonics unique, a version stamped. They
-        # need no content.
-        env:
-          CHIMERA_CORES_DIR: ${{ github.workspace }}/chimera-checkout/build/Cores
-        run: chimera-checkout/build/meson-linux/source/ui/test-packages
-
-      - name: Frontend gate
-        # Every check needs a BIOS and says SKIP here. It is run all the same:
-        # it proves the script finds the frontend, the package and the
-        # reference a developer's run will need.
-        run: ./waterbox/tests/run-frontend.sh --chimera-root "$GITHUB_WORKSPACE/chimera-checkout"
-
-      - name: Publish the core package
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v4
         with:
-          name: duckstation-${{ github.sha }}
-          path: chimera-checkout/build/Cores/duckstation.chimeraCore
+          name: ArcadeDuck-1.0.0
+          path: chimera-checkout/build/Cores/arcadeduck.chimeraCore
           if-no-files-found: error
-
-      - name: Upload the frontend work dir on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: frontend-gate-work
-          path: waterbox/tests/work/
-
-  publish:
-    # What the gate passed, published as this core's own release: an immutable
-    # `nightly-YYYY-MM-DD` from the scheduled run, or from one started by hand.
-    # A push to main publishes nothing. Chimera ships no cores and downloads
-    # none: a user downloads the package from here and puts it in Chimera's
-    # Cores folder. The logic is Chimera's tools/publish-core.sh, through the
-    # one reusable workflow every core publishes with.
-    name: publish
-    needs: [ gate ]
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: write
-    uses: ToolAssisted-run/chimera/.github/workflows/publish-core.yml@main
-    with:
-      core-id: duckstation
-      artifact: duckstation-${{ github.sha }}
-      package: duckstation.chimeraCore

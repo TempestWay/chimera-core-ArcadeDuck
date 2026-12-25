@@ -1,60 +1,15 @@
 {
-  "_comment": "This file lists the kinds of file a project of this core can hold. Chimera's New Project window is built from it. A PlayStation project holds its discs, in the order the game asks for them, or a program to run in place of a disc. If it starts from a saved game, it also holds the memory cards. The BIOS is not listed here. It is firmware, which Chimera finds once and remembers, and a project does not carry it. An arcade board's project holds a MAME rom set instead, and what the board keeps in its own permanent memory. The machine setting decides which kinds are shown.",
   "slots": [
-    {
-      "id": "disc",
-      "title": "slot.disc",
-      "min": 0,
-      "max": 8,
-      "formats": [
-        "cue",
-        "chd",
-        "bin",
-        "img",
-        "iso",
-        "pbp",
-        "ecm",
-        "exe",
-        "psexe",
-        "ps-exe"
-      ],
-      "help": "slot.disc.help",
-      "exposedWhen": {
-        "setting": "machine",
-        "is": "playstation"
-      }
-    },
-    {
-      "id": "savedata",
-      "title": "slot.savedata",
-      "min": 0,
-      "max": 2,
-      "formats": [
-        "mcd"
-      ],
-      "help": "slot.savedata.help",
-      "exposedWhen": {
-        "setting": "machine",
-        "is": "playstation"
-      }
-    },
     {
       "id": "romset",
       "title": "slot.romset",
       "min": 1,
-      "max": 3,
+      "max": 16,
       "formats": [
         "zip",
         "chd"
       ],
-      "help": "slot.romset.help",
-      "exposedWhen": {
-        "setting": "machine",
-        "in": [
-          "namco_system11",
-          "konami_gq"
-        ]
-      }
+      "help": "slot.romset.help"
     },
     {
       "id": "boardmemory",
@@ -64,14 +19,7 @@
       "formats": [
         "nv"
       ],
-      "help": "slot.boardmemory.help",
-      "exposedWhen": {
-        "setting": "machine",
-        "in": [
-          "namco_system11",
-          "konami_gq"
-        ]
-      }
+      "help": "slot.boardmemory.help"
     }
   ]
 }

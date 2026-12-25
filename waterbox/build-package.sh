@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds the DuckStation waterbox core package - the PlayStation, and the
+# Builds the ArcadeDuck waterbox core package - the PlayStation, and the
 # arcade boards built out of one - and installs it into a chimera checkout as
-# build/Cores/duckstation.chimeraCore.
+# build/Cores/arcadeduck.chimeraCore.
 #
 # A package is core.wbx (fixed name) + waterbox.config + default_keybinds.json,
 # loaded through chimera's one built-in generic adapter.
@@ -62,7 +62,7 @@ if [ ! -f "$root/build/meson-guest/build.ninja" ]; then
 		MINIBOX_DIR="$mb" sh "$here/setup-guest.sh"
 	fi
 fi
-ninja -C "$root/build/meson-guest" core.wbx
+ninja -k 0 -C "$root/build/meson-guest" core.wbx
 # where the code reads its thread pointer, listed in the image: an Intel Mac
 # rewrites those reads as the core loads (miniBox's wbx-tp-rewrite.py)
 python3 "$mb/source/guest/wbx-tp-rewrite.py" "$root/build/meson-guest/core.wbx"
@@ -120,7 +120,6 @@ musl_version="$(cat "$mb/extern/musl/VERSION" 2>/dev/null || echo unknown)"
 binutils_version="$(ld --version | head -1 | grep -o '[0-9][0-9.]*$' || echo unknown)"
 os_id="$(. /etc/os-release 2>/dev/null && printf '%s %s' "${ID:-unknown}" "${VERSION_ID:-}" || echo unknown)"
 guest_kit="$(git -C "$mb" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
-upstream_pin="$(git -C "$root/extern/duckstation" rev-parse HEAD 2>/dev/null || echo unknown)"
 arcade_pin="$(git -C "$root/extern/arcadeduck" rev-parse HEAD 2>/dev/null || echo unknown)"
 python3 - "$staging/build.json" <<PYPROV
 import json, subprocess
@@ -138,15 +137,14 @@ json.dump({
     "toolchain": {"compiler": "gcc $gccver", "binutils": "$binutils_version",
                   "target": "x86_64-linux-musl", "musl": "$musl_version"},
     "guestKit": {"name": "miniBox", "commit": "$guest_kit"},
-    "upstream": {"name": "DuckStation", "pin": "$upstream_pin"},
-    "upstreamArcade": {"name": "ArcadeDuck", "pin": "$arcade_pin"},
+    "upstream": {"name": "ArcadeDuck", "pin": "$arcade_pin"},
     "builtOn": "$os_id",
 }, open("$staging/build.json", "w"), indent=2, sort_keys=True)
 PYPROV
 
 cores_dir="$chimera_root/build/Cores"
 mkdir -p "$cores_dir"
-zip_path="$cores_dir/duckstation.chimeraCore"
+zip_path="$cores_dir/arcadeduck.chimeraCore"
 rm -f "$zip_path"
 # deterministic packaging: sorted entries, fixed timestamp/permissions, pinned
 # compression - the package's SHA1 is the core's identity (movies cite it)
@@ -179,7 +177,7 @@ if first != again:
 print(f"package sha1 {first}")
 PYEOF
 
-for cache in "$chimera_root"/build/CoreCache/duckstation-*; do
+for cache in "$chimera_root"/build/CoreCache/arcadeduck-*; do
 	[ -d "$cache" ] && rm -rf "$cache" || true
 done
 echo "packaged -> $zip_path"

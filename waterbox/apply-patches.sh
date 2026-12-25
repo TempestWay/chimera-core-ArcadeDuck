@@ -1,25 +1,4 @@
 #!/bin/sh
-# Applies the numbered patches to the two upstream submodules: patches/ to
-# extern/duckstation (the console) and patches-arcade/ to extern/arcadeduck
-# (the arcade boards). Idempotent: a tree that already carries its whole series
-# is left alone, a pristine one has it applied, and anything in between is an
-# error that names the files.
-#
-# THE SERIES IS JUDGED AS A WHOLE (ported from chimera-core-rpcs3, where the old
-# way stopped a build). Judging a patch at a time - does it apply, else does it
-# reverse - cannot work once two patches touch the same place: on a fully
-# patched tree the earlier one neither applies nor reverses. Depending on the
-# script that either stopped the build on a tree with nothing wrong with it, or
-# printed a warning that then hid real ones; and the cheaper tests some cores
-# used instead - "the tree has changes", "one file holds a marker" - cannot see
-# a tree where a single file was reverted by hand (git checkout -- file), which
-# silently drops that file's share of several patches and builds anyway.
-#
-# So: what the series SHOULD leave behind is worked out on a scratch copy - the
-# touched files as the submodule's HEAD has them, with every patch applied in
-# order - and the working tree is compared with that.
-#
-# Usage: apply-patches.sh [console|arcade]     (both, without an argument)
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
@@ -28,11 +7,7 @@ root="$(cd "$here/.." && pwd)"
 apply_series() {
 sub="$1"
 series="$root/$2"
-# DUCKSTATION_TREE points the console's series at another checkout: how this
-# script is tested without touching the tree a build depends on
 tree="$root/$sub"
-[ "$sub" = extern/duckstation ] && tree="${DUCKSTATION_TREE:-$tree}"
-
 if [ "$(git -C "$tree" rev-parse --show-toplevel 2>/dev/null)" != "$(cd "$tree" 2>/dev/null && pwd -P)" ]; then
 	echo "$sub is not checked out; run:" >&2
 	echo "  git -C $root submodule update --init $sub" >&2
@@ -106,9 +81,4 @@ rm -rf "$scratch"
 echo "already applied: $sub, all $(ls "$series"/*.patch | wc -l) patches"
 }
 
-case "${1:-both}" in
-	console) apply_series extern/duckstation patches ;;
-	arcade) apply_series extern/arcadeduck patches-arcade ;;
-	both) apply_series extern/duckstation patches; apply_series extern/arcadeduck patches-arcade ;;
-	*) echo "usage: apply-patches.sh [console|arcade]" >&2; exit 2 ;;
-esac
+apply_series extern/arcadeduck patches-arcade

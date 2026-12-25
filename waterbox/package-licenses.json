@@ -1,8 +1,8 @@
 {
-  "package": "duckstation",
+  "package": "arcadeduck",
   "effectiveTerms": "GPL-3.0",
   "commercialUse": "allowed under the GPL",
-  "note": "The built core combines this repository's integration with two emulators: DuckStation as it stood at its last GPL-3.0 commit, which is the PlayStation, and ArcadeDuck, which is the arcade boards built out of a PlayStation and is itself derived from that same DuckStation commit under the GPL-3.0 only. The package is distributed under the GPL-3.0, which is both emulators' licence and the strongest term in it. Everything else it links is permissive and travels inside those terms: fmt, fast_float, simpleini, rapidyaml and Dear ImGui are MIT; xxHash, libchdr and Zstandard are BSD; zlib and minizip are under the zlib licence; the LZMA SDK is public domain. ArcadeDuck brings sound-chip and processor emulations of its own, each under the licence named beside it below: BSD-3-Clause for the parts that come from MAME (the M37710, the ADSP-2181, the MN10200, the ZSG-2 and the TMS57002), for ymfm and for the QSound HLE; MIT for Musashi's 68000 and for the Z80. No BIOS, no board firmware, no rom set and no game is part of this package - they are dumps the user supplies, and none ever enters this repository.",
+  "note": "ArcadeDuck 1.0.0 with the Chimera integration.",
   "components": [
     {
       "name": "chimera-core-duckstation (integration)",
@@ -11,15 +11,6 @@
       "commit": "{selfCommit}",
       "file": "LICENSE",
       "sourceUrl": "https://github.com/ToolAssisted-run/chimera-core-duckstation/archive/{commit}.tar.gz"
-    },
-    {
-      "name": "DuckStation",
-      "license": "GPL-3.0",
-      "url": "https://github.com/stenzek/duckstation",
-      "commit": "{submodule:extern/duckstation}",
-      "file": "extern/duckstation/LICENSE",
-      "sourceUrl": "https://github.com/ToolAssisted-run/duckstation-gpl3/archive/{commit}.tar.gz",
-      "note": "Pinned at the last commit of DuckStation offered under the GPL-3.0 (2024-09-01). Later versions are under CC BY-NC-ND 4.0 and nothing from them is in this package. Its per-title database (data/resources/gamedb.yaml) is compiled into the core."
     },
     {
       "name": "ArcadeDuck",
@@ -41,13 +32,13 @@
       "name": "M37710 (from MAME)",
       "license": "BSD-3-Clause",
       "url": "https://github.com/mamedev/mame",
-      "file": "extern/arcadeduck/src/core/m37710/LICENSE.txt"
+      "file": "extern/arcadeduck/src/core/arcade/third_party/m37710/LICENSE.txt"
     },
     {
       "name": "Musashi",
       "license": "MIT",
       "url": "https://github.com/kstenerud/Musashi",
-      "file": "extern/arcadeduck/src/core/musashi/readme.txt"
+      "file": "extern/arcadeduck/src/core/arcade/third_party/musashi/readme.txt"
     },
     {
       "name": "ymfm",
@@ -77,49 +68,49 @@
       "name": "fmt",
       "license": "MIT",
       "url": "https://github.com/fmtlib/fmt",
-      "file": "extern/duckstation/dep/fmt/LICENSE.rst"
+      "file": "extern/arcadeduck/dep/fmt/LICENSE.rst"
     },
     {
       "name": "fast_float",
       "license": "MIT (offered under Apache-2.0 or MIT)",
       "url": "https://github.com/fastfloat/fast_float",
-      "file": "extern/duckstation/dep/fast_float/LICENSE-MIT"
+      "file": "extern/arcadeduck/dep/fast_float/LICENSE-MIT"
     },
     {
       "name": "simpleini",
       "license": "MIT",
       "url": "https://github.com/brofield/simpleini",
-      "file": "extern/duckstation/dep/simpleini/LICENCE.txt"
+      "file": "extern/arcadeduck/dep/simpleini/LICENCE.txt"
     },
     {
       "name": "rapidyaml",
       "license": "MIT",
       "url": "https://github.com/biojppm/rapidyaml",
-      "file": "extern/duckstation/dep/rapidyaml/LICENSE.txt"
+      "file": "extern/arcadeduck/dep/rapidyaml/LICENSE.txt"
     },
     {
       "name": "xxHash",
       "license": "BSD-2-Clause",
       "url": "https://github.com/Cyan4973/xxHash",
-      "file": "extern/duckstation/dep/xxhash/LICENSE"
+      "file": "extern/arcadeduck/dep/xxhash/LICENSE"
     },
     {
       "name": "libchdr",
       "license": "BSD-3-Clause",
       "url": "https://github.com/rtissera/libchdr",
-      "file": "extern/duckstation/dep/libchdr/LICENSE.txt"
+      "file": "extern/arcadeduck/dep/libchdr/LICENSE.txt"
     },
     {
       "name": "LZMA SDK",
       "license": "Public domain",
       "url": "https://www.7-zip.org/sdk.html",
-      "file": "extern/duckstation/dep/lzma/LICENSE"
+      "file": "extern/arcadeduck/dep/lzma/LICENSE"
     },
     {
       "name": "Dear ImGui",
       "license": "MIT",
       "url": "https://github.com/ocornut/imgui",
-      "file": "extern/duckstation/dep/imgui/LICENSE.txt",
+      "file": "extern/arcadeduck/dep/imgui/LICENSE.txt",
       "note": "Compiled because DuckStation's own files include it for their debug windows; no context is ever created and nothing is drawn with it."
     },
     {
@@ -148,7 +139,7 @@
       "name": "Vulkan Memory Allocator",
       "license": "MIT",
       "url": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
-      "file": "extern/duckstation/dep/vulkan/include/vulkan/vk_mem_alloc.h",
+      "file": "extern/arcadeduck/dep/vulkan/include/vulkan/vk_mem_alloc.h",
       "note": "One header, carried in DuckStation's tree beside the Khronos Vulkan headers (Apache-2.0) it is compiled against. Its licence is the comment at its top."
     }
   ]

@@ -1,0 +1,1583 @@
+diff --git a/dep/imgui/include/imconfig.h b/dep/imgui/include/imconfig.h
+index 603e451..3487f2d 100644
+--- a/dep/imgui/include/imconfig.h
++++ b/dep/imgui/include/imconfig.h
+@@ -81,7 +81,9 @@
+ //---- Use FreeType to build and rasterize the font atlas (instead of stb_truetype which is embedded by default in Dear ImGui)
+ // Requires FreeType headers to be available in the include path. Requires program to be compiled with 'misc/freetype/imgui_freetype.cpp' (in this repository) + the FreeType library (not provided).
+ // On Windows you may use vcpkg with 'vcpkg install freetype --triplet=x64-windows' + 'vcpkg integrate install'.
++#ifndef CHIMERA_WATERBOX
+ #define IMGUI_ENABLE_FREETYPE
++#endif
+ 
+ //---- Use FreeType+lunasvg library to render OpenType SVG fonts (SVGinOT)
+ // Requires lunasvg headers to be available in the include path + program to be linked with the lunasvg library (not provided).
+@@ -89,8 +91,10 @@
+ // (implementation is based on Freetype's rsvg-port.c which is licensed under CeCILL-C Free Software License Agreement)
+ // IMGUI_ENABLE_FREETYPE_PLUTOSVG is defined by the build when using plutosvg instead.
+ #ifndef IMGUI_ENABLE_FREETYPE_PLUTOSVG
++#ifndef CHIMERA_WATERBOX
+ #define IMGUI_ENABLE_FREETYPE_LUNASVG
+ #endif
++#endif
+ 
+ //---- Use stb_truetype to build and rasterize the font atlas (default)
+ // The only purpose of this define is if you want force compilation of the stb_truetype backend ALONG with the FreeType backend.
+diff --git a/src/common/file_system.cpp b/src/common/file_system.cpp
+index c575fc4..4022f57 100644
+--- a/src/common/file_system.cpp
++++ b/src/common/file_system.cpp
+@@ -982,8 +982,150 @@ std::string Path::CreateFileURL(std::string_view path)
+   return ret;
+ }
+ 
++#ifdef CHIMERA_FLAT_FILESYSTEM
++// chimera: in a sandbox the file system is FLAT, and READ ONLY.
++//
++// A waterbox guest sees exactly the files the frontend mounted, each under its
++// own name, and there are no directories at all - so a path is its last
++// component and nothing else. DuckStation builds paths the way a desktop does
++// (a data root, a folder per kind of file, then the name), which produces
++// "./bios" for a file mounted as "bios", and the open fails.
++//
++// Rather than teach every caller, the reduction happens here, at the places
++// where a path stops being a string and becomes a file. There is one
++// directory, everything is in it, and its name never appears.
++//
++// Nothing is written through a path either: there is no disk, and a core
++// that could leave something behind is a core whose next run starts from a
++// different machine. What the console must keep (memory cards) leaves through
++// the frontend's save-data channel instead.
++static bool ChimeraIsWriteMode(const char* mode)
++{
++  for (const char* c = mode; c && *c; c++)
++  {
++    if (*c == 'w' || *c == 'a' || *c == '+')
++      return true;
++  }
++  return false;
++}
++
++// One file may be known by a second name. A file the frontend opened directly
++// is mounted under a fixed name with no extension, and DuckStation decides
++// what a disc image IS by its extension; the embedder looks at the bytes and
++// says what the file should have been called (ChimeraFileAlias).
++static char s_chimera_alias_from[64];
++static char s_chimera_alias_to[64];
++
++extern "C" void ChimeraFileAlias(const char* from, const char* to)
++{
++  std::snprintf(s_chimera_alias_from, sizeof(s_chimera_alias_from), "%s", from ? from : "");
++  std::snprintf(s_chimera_alias_to, sizeof(s_chimera_alias_to), "%s", to ? to : "");
++}
++
++static const char* ChimeraFlatName(const char* path)
++{
++  if (!path)
++    return path;
++
++  const char* last = std::strrchr(path, '/');
++  const char* name = last ? (last + 1) : path;
++  if (s_chimera_alias_from[0] != '\0' && std::strcmp(name, s_chimera_alias_from) == 0)
++    return s_chimera_alias_to;
++  return name;
++}
++
++// the one directory: "", ".", "./", "/" and anything else that names no file
++static bool ChimeraIsRoot(const char* path)
++{
++  const char* name = ChimeraFlatName(path);
++  return (!name || name[0] == '\0' || (name[0] == '.' && name[1] == '\0'));
++}
++#define CHIMERA_FLATTEN(name) name = ChimeraFlatName(name)
++
++// chimera: WHAT A BOARD KEEPS IS THE MACHINE'S MEMORY.
++//
++// An arcade board has memory that outlives the power switch - an EEPROM with
++// the operator's settings and the high scores, a flash card, a battery-backed
++// RAM - and ArcadeDuck keeps each as a file under <data>/nvram/<set>/, read
++// when the board starts and written when it changes or stops. A core has no
++// disk, and what a board remembers has to rewind with the game that wrote it.
++//
++// So nothing under nvram/ is a file. It never exists to be read, which makes
++// every board start from its own blank; and a write there is not a write but
++// a declaration - "this array is my non-volatile memory, and this is its
++// name". Every such call in ArcadeDuck passes the board's own live array (a
++// static, or a member of the runtime the board keeps for the whole session),
++// never a copy, so the pointer stays good and what is read through it is
++// always what the board holds now. The embedder lists them (ChimeraKept*),
++// copies a project's saved file into the array before the first frame, and
++// hands the array to the frontend as save data when it is asked.
++struct ChimeraKeptFile
++{
++  char name[48];
++  void* data;
++  size_t size;
++};
++static ChimeraKeptFile s_chimera_kept[16];
++static int s_chimera_kept_count;
++
++static bool ChimeraIsKeptPath(const char* path)
++{
++  return (path && std::strstr(path, "nvram") != nullptr);
++}
++
++static bool ChimeraKeep(const char* path, const void* data, size_t size)
++{
++  const char* const name = ChimeraFlatName(path);
++  for (int i = 0; i < s_chimera_kept_count; i++)
++  {
++    if (std::strcmp(s_chimera_kept[i].name, name) == 0)
++    {
++      s_chimera_kept[i].data = const_cast<void*>(data);
++      s_chimera_kept[i].size = size;
++      return true;
++    }
++  }
++  if (s_chimera_kept_count >= static_cast<int>(std::size(s_chimera_kept)))
++    return false;
++  ChimeraKeptFile& kept = s_chimera_kept[s_chimera_kept_count++];
++  std::snprintf(kept.name, sizeof(kept.name), "%s", name);
++  kept.data = const_cast<void*>(data);
++  kept.size = size;
++  return true;
++}
++
++extern "C" int ChimeraKeptCount(void)
++{
++  return s_chimera_kept_count;
++}
++extern "C" const char* ChimeraKeptName(int i)
++{
++  return (i >= 0 && i < s_chimera_kept_count) ? s_chimera_kept[i].name : "";
++}
++extern "C" void* ChimeraKeptData(int i, size_t* size)
++{
++  if (i < 0 || i >= s_chimera_kept_count)
++  {
++    *size = 0;
++    return nullptr;
++  }
++  *size = s_chimera_kept[i].size;
++  return s_chimera_kept[i].data;
++}
++#else
++#define CHIMERA_FLATTEN(name) ((void)0)
++#endif
++
+ std::FILE* FileSystem::OpenCFile(const char* filename, const char* mode, Error* error)
+ {
++  CHIMERA_FLATTEN(filename);
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  if (ChimeraIsWriteMode(mode))
++  {
++    Error::SetErrno(error, EROFS);
++    return nullptr;
++  }
++#endif
+ #ifdef _WIN32
+   const std::wstring wfilename = GetWin32Path(filename);
+   const std::wstring wmode = StringUtil::UTF8StringToWideString(mode);
+@@ -1019,6 +1161,11 @@ std::FILE* FileSystem::OpenCFile(const char* filename, const char* mode, Error*
+ 
+ std::FILE* FileSystem::OpenExistingOrCreateCFile(const char* filename, s32 retry_ms, Error* error /*= nullptr*/)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  // opened for update, created if missing: both are writes
++  Error::SetErrno(error, EROFS);
++  return nullptr;
++#endif
+ #ifdef _WIN32
+   const std::wstring wfilename = GetWin32Path(filename);
+   if (wfilename.empty())
+@@ -1110,6 +1257,14 @@ std::FILE* FileSystem::OpenExistingOrCreateCFile(const char* filename, s32 retry
+ 
+ int FileSystem::OpenFDFile(const char* filename, int flags, int mode, Error* error)
+ {
++  CHIMERA_FLATTEN(filename);
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  if ((flags & (O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND)) != 0)
++  {
++    Error::SetErrno(error, EROFS);
++    return -1;
++  }
++#endif
+ #ifdef _WIN32
+   const std::wstring wfilename(GetWin32Path(filename));
+   if (!wfilename.empty())
+@@ -1126,6 +1281,14 @@ int FileSystem::OpenFDFile(const char* filename, int flags, int mode, Error* err
+ 
+ std::FILE* FileSystem::OpenSharedCFile(const char* filename, const char* mode, FileShareMode share_mode, Error* error)
+ {
++  CHIMERA_FLATTEN(filename);
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  if (ChimeraIsWriteMode(mode))
++  {
++    Error::SetErrno(error, EROFS);
++    return nullptr;
++  }
++#endif
+ #ifdef _WIN32
+   const std::wstring wfilename = GetWin32Path(filename);
+   const std::wstring wmode = StringUtil::UTF8StringToWideString(mode);
+@@ -1216,6 +1379,10 @@ void FileSystem::AtomicRenamedFileDeleter::discard()
+ FileSystem::AtomicRenamedFile FileSystem::CreateAtomicRenamedFile(std::string filename, const char* mode,
+                                                                   Error* error /*= nullptr*/)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  Error::SetErrno(error, EROFS);
++  return AtomicRenamedFile(nullptr, AtomicRenamedFileDeleter({}, {}));
++#endif
+   if (filename.empty())
+   {
+     Error::SetStringView(error, "Missing destination filename.");
+@@ -1549,6 +1716,10 @@ std::optional<std::string> FileSystem::ReadFileToString(std::FILE* fp, Error* er
+ 
+ bool FileSystem::WriteBinaryFile(const char* filename, const void* data, size_t data_length, Error* error)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  if (ChimeraIsKeptPath(filename))
++    return ChimeraKeep(filename, data, data_length);
++#endif
+   ManagedCFilePtr fp = OpenManagedCFile(filename, "wb", error);
+   if (!fp)
+     return false;
+@@ -2362,6 +2533,13 @@ static u32 RecursiveFindFiles(const char* OriginPath, const char* ParentPath, co
+ 
+ bool FileSystem::FindFiles(const char* path, const char* pattern, u32 flags, FindResultsArray* results)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  // Nothing is found by looking: a core is told the name of every file it
++  // has, and the order a directory lists its entries in is the host's.
++  if (!(flags & FILESYSTEM_FIND_KEEP_ARRAY))
++    results->clear();
++  return false;
++#endif
+   // clear result array
+   if (!(flags & FILESYSTEM_FIND_KEEP_ARRAY))
+     results->clear();
+@@ -2398,6 +2576,7 @@ bool FileSystem::FindFiles(const char* path, const char* pattern, u32 flags, Fin
+ 
+ bool FileSystem::StatFile(const char* path, struct stat* st)
+ {
++  CHIMERA_FLATTEN(path);
+   return stat(path, st) == 0;
+ }
+ 
+@@ -2412,6 +2591,7 @@ bool FileSystem::StatFile(std::FILE* fp, struct stat* st)
+ 
+ bool FileSystem::StatFile(const char* path, FILESYSTEM_STAT_DATA* sd)
+ {
++  CHIMERA_FLATTEN(path);
+   // stat file
+   struct stat sysStatData;
+   if (stat(path, &sysStatData) < 0)
+@@ -2449,6 +2629,11 @@ bool FileSystem::StatFile(std::FILE* fp, FILESYSTEM_STAT_DATA* sd)
+ 
+ bool FileSystem::FileExists(const char* path)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  if (ChimeraIsRoot(path) || ChimeraIsKeptPath(path))
++    return false;
++#endif
++  CHIMERA_FLATTEN(path);
+   struct stat sysStatData;
+   if (stat(path, &sysStatData) < 0)
+     return false;
+@@ -2461,6 +2646,9 @@ bool FileSystem::FileExists(const char* path)
+ 
+ bool FileSystem::DirectoryExists(const char* path)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  return ChimeraIsRoot(path);
++#endif
+   struct stat sysStatData;
+   if (stat(path, &sysStatData) < 0)
+     return false;
+@@ -2470,6 +2658,9 @@ bool FileSystem::DirectoryExists(const char* path)
+ 
+ bool FileSystem::IsRealDirectory(const char* path)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  return ChimeraIsRoot(path);
++#endif
+   struct stat sysStatData;
+   if (lstat(path, &sysStatData) < 0)
+     return false;
+@@ -2479,6 +2670,9 @@ bool FileSystem::IsRealDirectory(const char* path)
+ 
+ bool FileSystem::IsDirectoryEmpty(const char* path)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  return !ChimeraIsRoot(path);
++#endif
+   DIR* pDir = opendir(path);
+   if (pDir == nullptr)
+     return true;
+@@ -2503,6 +2697,12 @@ bool FileSystem::IsDirectoryEmpty(const char* path)
+ 
+ bool FileSystem::CreateDirectory(const char* path, bool recursive, Error* error)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  if (ChimeraIsRoot(path) || ChimeraIsKeptPath(path))
++    return true;
++  Error::SetErrno(error, EROFS);
++  return false;
++#endif
+   // has a path
+   const size_t pathLength = std::strlen(path);
+   if (pathLength == 0)
+@@ -2581,6 +2781,10 @@ bool FileSystem::CreateDirectory(const char* path, bool recursive, Error* error)
+ 
+ bool FileSystem::DeleteFile(const char* path, Error* error)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  Error::SetErrno(error, EROFS);
++  return false;
++#endif
+   struct stat sysStatData;
+   if (stat(path, &sysStatData) != 0 || S_ISDIR(sysStatData.st_mode))
+   {
+@@ -2599,6 +2803,10 @@ bool FileSystem::DeleteFile(const char* path, Error* error)
+ 
+ bool FileSystem::RenamePath(const char* old_path, const char* new_path, Error* error)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  Error::SetErrno(error, EROFS);
++  return false;
++#endif
+   if (rename(old_path, new_path) != 0)
+   {
+     const int err = errno;
+@@ -2611,6 +2819,9 @@ bool FileSystem::RenamePath(const char* old_path, const char* new_path, Error* e
+ 
+ bool FileSystem::DeleteDirectory(const char* path)
+ {
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  return false;
++#endif
+   struct stat sysStatData;
+   if (stat(path, &sysStatData) != 0 || !S_ISDIR(sysStatData.st_mode))
+     return false;
+diff --git a/src/common/timer.cpp b/src/common/timer.cpp
+index a251d26..1c0f76f 100644
+--- a/src/common/timer.cpp
++++ b/src/common/timer.cpp
+@@ -146,11 +146,22 @@ double Timer::GetFrequency()
+   return 1.0;
+ }
+ 
++#ifdef CHIMERA_VIRTUAL_CLOCK
++// The time is how long the MACHINE has run, in nanoseconds of its own clock,
++// and the embedder says what that is. It passes when instructions execute and
++// never by waiting, so a host that stalls is a host the run cannot see.
++extern "C" std::uint64_t ChimeraClockNanoseconds(void);
++#endif
++
+ Timer::Value Timer::GetCurrentValue()
+ {
++#ifdef CHIMERA_VIRTUAL_CLOCK
++  return static_cast<Value>(ChimeraClockNanoseconds());
++#else
+   struct timespec tv;
+   clock_gettime(CLOCK_MONOTONIC, &tv);
+   return ((Value)tv.tv_nsec + (Value)tv.tv_sec * 1000000000);
++#endif
+ }
+ 
+ double Timer::ConvertValueToNanoseconds(Timer::Value value)
+@@ -185,6 +196,10 @@ Timer::Value Timer::ConvertNanosecondsToValue(double ns)
+ 
+ void Timer::SleepUntil(Value value, bool exact)
+ {
++#ifdef CHIMERA_VIRTUAL_CLOCK
++  // nothing to wait for: the clock moves when the machine does
++  return;
++#endif
+   if (exact)
+   {
+     static constexpr Value min_sleep_time = static_cast<Value>(0.5 * 1000000);
+@@ -323,6 +338,9 @@ bool Timer::ResetIfNanosecondsPassed(double s)
+ 
+ void Timer::BusyWait(std::uint64_t ns)
+ {
++#ifdef CHIMERA_VIRTUAL_CLOCK
++  return;
++#endif
+   const Value start = GetCurrentValue();
+   const Value end = start + ConvertNanosecondsToValue(static_cast<double>(ns));
+   if (end < start)
+@@ -338,6 +356,9 @@ void Timer::BusyWait(std::uint64_t ns)
+ 
+ void Timer::HybridSleep(std::uint64_t ns, std::uint64_t min_sleep_time)
+ {
++#ifdef CHIMERA_VIRTUAL_CLOCK
++  return;
++#endif
+   const std::uint64_t start = GetCurrentValue();
+   const std::uint64_t end = start + ConvertNanosecondsToValue(static_cast<double>(ns));
+   if (end < start)
+@@ -360,6 +381,9 @@ void Timer::HybridSleep(std::uint64_t ns, std::uint64_t min_sleep_time)
+ 
+ void Timer::NanoSleep(std::uint64_t ns)
+ {
++#ifdef CHIMERA_VIRTUAL_CLOCK
++  return;
++#endif
+ #if defined(_WIN32)
+   HANDLE timer = GetSleepTimer();
+   if (timer)
+diff --git a/src/core/arcade/arcade_input.cpp b/src/core/arcade/arcade_input.cpp
+index 63846d4..e590441 100644
+--- a/src/core/arcade/arcade_input.cpp
++++ b/src/core/arcade/arcade_input.cpp
+@@ -1505,8 +1505,100 @@ void RegisterBindings(SettingsInterface& binding_si, SettingsInterface& operator
+   }
+ }
+ 
++#ifdef CHIMERA_WATERBOX
++extern "C" void chimera_input_was_read(void);
++
++void ChimeraSetDigital(u32 port, std::string_view key, bool pressed)
++{
++  const std::optional<Control> control = GetControl(key);
++  if (port >= s_ports.size() || !control.has_value())
++    return;
++
++  bool held;
++  {
++    std::lock_guard<std::mutex> lock(s_mutex);
++    held = IsPressed(s_ports[port], control.value());
++  }
++  // OnDigital counts presses, because several host bindings may hold one
++  // control down; here there is one voice, so the count is 0 or 1
++  if (held != pressed)
++    OnDigital(port, control.value(), pressed ? 1 : 0);
++}
++
++void ChimeraSetOperator(std::string_view key, bool pressed)
++{
++  OperatorControl control;
++  if (key == "Service")
++    control = OperatorControl::Service;
++  else if (key == "Test")
++    control = OperatorControl::Test;
++  else
++    return;
++
++  bool held;
++  {
++    std::lock_guard<std::mutex> lock(s_mutex);
++    held = s_operator.pressed_counts[static_cast<u32>(control)] != 0;
++  }
++  if (held != pressed)
++    OnOperatorDigital(control, pressed ? 1 : 0);
++}
++
++void ChimeraSetGun(u32 port_index, float x, float y, bool offscreen)
++{
++  std::lock_guard<std::mutex> lock(s_mutex);
++  if (port_index >= s_ports.size())
++    return;
++  PortState& port = s_ports[port_index];
++  if (port.type != Arcade::ArcadeControllerType::Lightgun || port_index >= (Konami::IsGQActive() ? 3U : 2U))
++    return;
++
++  port.lightgun_offscreen = offscreen;
++  port.axis_x = std::clamp(x, 0.0f, 1.0f);
++  port.axis_y = std::clamp(y, 0.0f, 1.0f);
++  port.lightgun_x = port.axis_x;
++  port.lightgun_y = port.axis_y;
++  if (Konami::IsGQActive())
++    Konami::SetGQLightgunPosition(port_index, port.lightgun_x, port.lightgun_y);
++  else
++    Konami::SetGVLightgunPosition(port_index, port.lightgun_x, port.lightgun_y);
++  ApplyPort(port_index);
++}
++
++void ChimeraSetDriving(u32 port_index, float steering, float accelerator, float brake, float clutch)
++{
++  std::lock_guard<std::mutex> lock(s_mutex);
++  if (port_index >= s_ports.size())
++    return;
++  PortState& port = s_ports[port_index];
++  if (port.type != Arcade::ArcadeControllerType::Driving)
++    return;
++
++  port.steering = std::clamp(steering, 0.0f, 1.0f);
++  port.accelerator = std::clamp(accelerator, 0.0f, 1.0f);
++  port.brake = std::clamp(brake, 0.0f, 1.0f);
++  port.clutch = std::clamp(clutch, 0.0f, 1.0f);
++}
++
++void ChimeraAddTrackball(u32 port_index, s32 dx, s32 dy)
++{
++  std::lock_guard<std::mutex> lock(s_mutex);
++  if (port_index >= 2 || s_ports[port_index].type != Arcade::ArcadeControllerType::Trackball)
++    return;
++
++  if (NamcoSystem11::IsFamilyBowlActive())
++    NamcoSystem11::AddFamilyBowlTrackballDelta(port_index, dx, dy);
++  else
++    Konami::AddGVTrackballDelta(port_index, dx, dy);
++}
++#endif
++
+ bool IsDigitalPressed(u32 port, std::string_view key)
+ {
++#ifdef CHIMERA_LAG_DETECTION
++  // chimera: a board asked what is held, so this frame read its input
++  chimera_input_was_read();
++#endif
+   std::lock_guard<std::mutex> lock(s_mutex);
+   if (port >= s_ports.size())
+     return false;
+@@ -1547,6 +1639,9 @@ bool HasDigitalControl(u32 port, std::string_view key)
+ 
+ float GetAnalogValue(u32 port, std::string_view key)
+ {
++#ifdef CHIMERA_LAG_DETECTION
++  chimera_input_was_read();
++#endif
+   std::lock_guard<std::mutex> lock(s_mutex);
+   if (port >= s_ports.size())
+     return 0.0f;
+diff --git a/src/core/arcade/arcade_input.h b/src/core/arcade/arcade_input.h
+index 849254e..30759cc 100644
+--- a/src/core/arcade/arcade_input.h
++++ b/src/core/arcade/arcade_input.h
+@@ -62,4 +62,19 @@ void SetLightgunViewport(float left, float top, float right, float bottom, float
+ void ResyncWindowedPointer(float x, float y);
+ void Update();
+ 
++#ifdef CHIMERA_WATERBOX
++// chimera: a frontend that says what is held. Nothing is bound to a host
++// device; each control of each port is put down or let up by name, once a
++// frame, and that is the whole of the panel.
++void ChimeraSetDigital(u32 port, std::string_view key, bool pressed);
++void ChimeraSetOperator(std::string_view key, bool pressed);
++// a light gun's aim, 0..1 across the picture and down it; outside, off-screen
++void ChimeraSetGun(u32 port, float x, float y, bool offscreen);
++// a driving cabinet's wheel and pedals, 0..1: the wheel 0.5 straight, a pedal
++// 0 released. No dead zone and no curve: the number is the movie's.
++void ChimeraSetDriving(u32 port, float steering, float accelerator, float brake, float clutch);
++// how far a trackball rolled this frame, in the board's own counts
++void ChimeraAddTrackball(u32 port, s32 dx, s32 dy);
++#endif
++
+ } // namespace ArcadeInput
+diff --git a/src/core/arcade/systems/konami/gq/konami_gq.cpp b/src/core/arcade/systems/konami/gq/konami_gq.cpp
+index a69f408..d769874 100644
+--- a/src/core/arcade/systems/konami/gq/konami_gq.cpp
++++ b/src/core/arcade/systems/konami/gq/konami_gq.cpp
+@@ -415,11 +415,19 @@ void WriteGQCabinetOutput(u32 size, u32 offset, u32 value)
+   runtime.gq_output_register_valid[register_index] = true;
+ }
+ 
++#ifdef CHIMERA_LAG_DETECTION
++extern "C" void chimera_input_was_read(void);
++#endif
+ u32 ReadGQInput(u32 size, u32 offset)
+ {
+   if (!s_gq_runtime || !s_gq_runtime->active)
+     return 0xffffffff;
+ 
++#ifdef CHIMERA_LAG_DETECTION
++  // chimera: the board read its panel, so this frame read its input
++  chimera_input_was_read();
++#endif
++
+   GQRuntimeState& runtime = *s_gq_runtime;
+   u32 value;
+   const u32 register_offset = offset & ~3U;
+diff --git a/src/core/bus.cpp b/src/core/bus.cpp
+index 9f7af64..89b357c 100644
+--- a/src/core/bus.cpp
++++ b/src/core/bus.cpp
+@@ -211,6 +211,32 @@ static constexpr size_t TOTAL_SIZE = LUT_OFFSET + LUT_SIZE;
+ 
+ bool Bus::AllocateMemoryMap(bool export_shared_memory, Error* error)
+ {
++#ifdef CHIMERA_NO_SHARED_MEMORY
++  // Upstream maps one shared memory object twice, so that RAM has a view a
++  // page of which can be write-protected and another that never is. A sandbox
++  // has no such object and cannot protect a page for its guest, so there is
++  // one view of each region, from the heap, and it is always writable: code
++  // that was compiled from a page is found by the check every writer already
++  // makes (g_ram_code_bits), never by a fault.
++  g_ram = static_cast<u8*>(Common::AlignedMalloc(MemoryMap::RAM_SIZE, HOST_PAGE_SIZE));
++  g_bios = static_cast<u8*>(Common::AlignedMalloc(MemoryMap::BIOS_SIZE, HOST_PAGE_SIZE));
++  g_memory_handlers = static_cast<void**>(Common::AlignedMalloc(MemoryMap::LUT_SIZE, HOST_PAGE_SIZE));
++  if (!g_ram || !g_bios || !g_memory_handlers)
++  {
++    Error::SetStringView(error, "Failed to allocate memory for RAM, BIOS and LUTs");
++    ReleaseMemoryMap();
++    return false;
++  }
++
++  std::memset(g_ram, 0, MemoryMap::RAM_SIZE);
++  std::memset(g_bios, 0, MemoryMap::BIOS_SIZE);
++  std::memset(g_memory_handlers, 0, MemoryMap::LUT_SIZE);
++  g_unprotected_ram = g_ram;
++  g_memory_handlers_isc = g_memory_handlers + MEMORY_LUT_SLOTS;
++  SetHandlers();
++  Exports::RAM = reinterpret_cast<uintptr_t>(g_unprotected_ram);
++  return true;
++#else
+   INFO_LOG("Allocating{} shared memory map.", export_shared_memory ? " EXPORTED" : "");
+   if (export_shared_memory)
+   {
+@@ -269,6 +295,7 @@ bool Bus::AllocateMemoryMap(bool export_shared_memory, Error* error)
+   Exports::RAM = reinterpret_cast<uintptr_t>(g_unprotected_ram);
+ 
+   return true;
++#endif
+ }
+ 
+ void Bus::ReleaseMemoryMap()
+@@ -276,6 +303,18 @@ void Bus::ReleaseMemoryMap()
+   Exports::RAM = 0;
+   Exports::RAM_SIZE = 0;
+   Exports::RAM_MASK = 0;
++#ifdef CHIMERA_NO_SHARED_MEMORY
++  g_memory_handlers_isc = nullptr;
++  Common::AlignedFree(g_memory_handlers);
++  g_memory_handlers = nullptr;
++  Common::AlignedFree(g_bios);
++  g_bios = nullptr;
++  Common::AlignedFree(g_ram);
++  g_ram = nullptr;
++  g_unprotected_ram = nullptr;
++  return;
++#endif
++
+ 
+   g_memory_handlers_isc = nullptr;
+   if (g_memory_handlers)
+@@ -735,6 +774,11 @@ void Bus::ClearRAMCodePage(u32 index)
+ 
+ void Bus::SetRAMPageWritable(u32 page_index, bool writable)
+ {
++#ifdef CHIMERA_NO_SHARED_MEMORY
++  // see AllocateMemoryMap: nothing is protected, everything is checked
++  return;
++#endif
++
+   if (!MemMap::MemProtect(&g_ram[page_index * HOST_PAGE_SIZE], HOST_PAGE_SIZE,
+                           writable ? PageProtect::ReadWrite : PageProtect::ReadOnly)) [[unlikely]]
+   {
+@@ -771,8 +815,10 @@ void Bus::ClearRAMCodePageFlags()
+ {
+   g_ram_code_bits.reset();
+ 
++#ifndef CHIMERA_NO_SHARED_MEMORY
+   if (!MemMap::MemProtect(g_ram, g_ram_size, PageProtect::ReadWrite))
+     ERROR_LOG("Failed to restore RAM protection to read-write.");
++#endif
+ 
+ #ifdef ENABLE_MMAP_FASTMEM
+   if (s_fastmem_mode == CPUFastmemMode::MMap)
+diff --git a/src/core/cdrom.cpp b/src/core/cdrom.cpp
+index 0e2076e..a3c7b41 100644
+--- a/src/core/cdrom.cpp
++++ b/src/core/cdrom.cpp
+@@ -3013,8 +3013,16 @@ void CDROM::StopMotor()
+   s_last_sector_header_valid = false; // TODO: correct?
+ }
+ 
++#ifdef CHIMERA_WATERBOX
++// The embedder's drive light: lit on a frame the console read a sector.
++extern "C" void chimera_drive_read(void);
++#endif
++
+ void CDROM::DoSectorRead()
+ {
++#ifdef CHIMERA_WATERBOX
++  chimera_drive_read();
++#endif
+   // TODO: Queue the next read here and swap the buffer.
+   // TODO: Error handling
+   if (!s_reader.WaitForReadToComplete())
+diff --git a/src/core/gpu.cpp b/src/core/gpu.cpp
+index e59fee2..ab913b1 100644
+--- a/src/core/gpu.cpp
++++ b/src/core/gpu.cpp
+@@ -1883,6 +1883,13 @@ void GPU::ClearDisplay()
+   DestroyDeinterlaceTextures();
+ }
+ 
++#ifdef CHIMERA_WATERBOX
++void GPU::ChimeraReadBackVRAM()
++{
++  ReadVRAM(0, 0, VRAM_WIDTH, g_vram_height);
++}
++#endif
++
+ void GPU::ReadVRAM(u32 x, u32 y, u32 width, u32 height)
+ {
+ }
+diff --git a/src/core/gpu.h b/src/core/gpu.h
+index d8f0fe2..ee27c50 100644
+--- a/src/core/gpu.h
++++ b/src/core/gpu.h
+@@ -192,6 +192,48 @@ public:
+   float ComputeVerticalFrequency() const;
+   float ComputeDisplayAspectRatio() const;
+ 
++#ifdef CHIMERA_WATERBOX
++  // The whole of VRAM, brought back from wherever the renderer keeps it into
++  // the copy every renderer shares. For a hardware renderer that is the one
++  // thing the machine has that lives on the card, so it is what has to be
++  // fetched before a state is taken of a machine a real GPU is drawing for.
++  // (A board's VRAM is as tall as the board made it: g_vram_height.)
++  void ChimeraReadBackVRAM();
++
++  // The frame as the console put it out, for a frontend that reads it rather
++  // than presenting it: the display texture and the part of it in view, and
++  // where that rectangle sits in the raster the video mode describes.
++  struct ChimeraDisplay
++  {
++    GPUTexture* texture;
++    s32 view_x, view_y, view_width, view_height;
++    u32 display_width, display_height;
++    u32 origin_left, origin_top;
++    u32 vram_width, vram_height;
++    u32 horizontal_total, vertical_total;
++    u32 field;
++    bool interlaced;
++  };
++  void ChimeraGetDisplay(ChimeraDisplay* out) const
++  {
++    out->texture = m_display_texture;
++    out->view_x = m_display_texture_view_x;
++    out->view_y = m_display_texture_view_y;
++    out->view_width = m_display_texture_view_width;
++    out->view_height = m_display_texture_view_height;
++    out->display_width = m_crtc_state.display_width;
++    out->display_height = m_crtc_state.display_height;
++    out->origin_left = m_crtc_state.display_origin_left;
++    out->origin_top = m_crtc_state.display_origin_top;
++    out->vram_width = m_crtc_state.display_vram_width;
++    out->vram_height = m_crtc_state.display_vram_height;
++    out->horizontal_total = m_crtc_state.horizontal_total;
++    out->vertical_total = m_crtc_state.vertical_total;
++    out->field = GetInterlacedDisplayField();
++    out->interlaced = IsInterlacedDisplayEnabled();
++  }
++#endif
++
+   static std::unique_ptr<GPU> CreateHardwareRenderer();
+   static std::unique_ptr<GPU> CreateSoftwareRenderer();
+ 
+diff --git a/src/core/gpu_hw.cpp b/src/core/gpu_hw.cpp
+index 3e4bb73..8b76498 100644
+--- a/src/core/gpu_hw.cpp
++++ b/src/core/gpu_hw.cpp
+@@ -37,6 +37,10 @@
+ 
+ Log_SetChannel(GPU_HW);
+ 
++#ifdef CHIMERA_GUEST_GL
++extern "C" bool chimera_gl_objects_stale;
++#endif
++
+ // TODO: instead of full state restore, only restore what changed
+ 
+ static constexpr GPUTexture::Format VRAM_RT_FORMAT = GPUTexture::Format::RGBA8;
+@@ -305,6 +309,60 @@ void GPU_HW::Reset(bool clear_vram)
+     ClearFramebuffer();
+ }
+ 
++#ifdef CHIMERA_WATERBOX
++void GPU_HW::ChimeraVRAMTextureSize(u32* width, u32* height) const
++{
++  *width = m_vram_texture ? m_vram_texture->GetWidth() : 0;
++  *height = m_vram_texture ? m_vram_texture->GetHeight() : 0;
++}
++
++bool GPU_HW::ChimeraDownloadVRAMTexture(void* rgba, u32 pitch)
++{
++  if (!m_vram_texture || m_vram_texture->IsMultisampled())
++    return false;
++
++  FlushRender();
++
++  const u32 width = m_vram_texture->GetWidth();
++  const u32 height = m_vram_texture->GetHeight();
++  // Straight into the caller's memory where the device can (OpenGL reads
++  // pixels to any address). The Vulkan device could only by importing that
++  // memory, which nothing does through Chimera's bridge: there the texture
++  // is downloaded the ordinary way and its rows copied out.
++  const bool into_memory = g_gpu_device->GetFeatures().memory_import;
++  std::unique_ptr<GPUDownloadTexture> dl =
++    into_memory ? g_gpu_device->CreateDownloadTexture(width, height, m_vram_texture->GetFormat(), rgba,
++                                                      static_cast<size_t>(pitch) * height, pitch) :
++                  g_gpu_device->CreateDownloadTexture(width, height, m_vram_texture->GetFormat());
++  if (!dl)
++    return false;
++
++  dl->CopyFromTexture(0, 0, m_vram_texture.get(), 0, 0, width, height, 0, 0, false);
++  dl->Flush();
++  const bool ok = into_memory || dl->ReadTexels(0, 0, width, height, rgba, pitch);
++  RestoreDeviceContext();
++  return ok;
++}
++
++void GPU_HW::ChimeraUploadVRAMTexture(const void* rgba, u32 pitch)
++{
++  if (!m_vram_texture || m_vram_texture->IsMultisampled())
++    return;
++
++  m_vram_texture->Update(0, 0, m_vram_texture->GetWidth(), m_vram_texture->GetHeight(), rgba, pitch);
++
++  // what loading a state does after it has put VRAM back
++  if (m_pgxp_depth_buffer)
++    ClearDepthBuffer();
++  else if (m_write_mask_as_depth)
++    UpdateDepthBufferFromMaskBit();
++  ClearVRAMDirtyRectangle();
++  SetFullVRAMDirtyRectangle();
++  ResetBatchVertexDepth();
++  RestoreDeviceContext();
++}
++#endif
++
+ bool GPU_HW::DoState(StateWrapper& sw, GPUTexture** host_texture, bool update_display)
+ {
+   // Need to download local VRAM copy before calling the base class, because it serializes this.
+@@ -312,6 +370,15 @@ bool GPU_HW::DoState(StateWrapper& sw, GPUTexture** host_texture, bool update_di
+   {
+     m_sw_renderer->Sync(true);
+   }
++#ifdef CHIMERA_GUEST_GL
++  else if (sw.IsWriting() && !host_texture && chimera_gl_objects_stale)
++  {
++    // The GL objects this renderer holds are another context's (a state was
++    // loaded; see chimera-core-duckstation's cinterface.cpp). What the card
++    // has under those names is not this machine's VRAM, and the copy in guest
++    // memory - fetched before the state was taken - is. Nothing is read back.
++  }
++#endif
+   else if (sw.IsWriting() && !host_texture)
+   {
+     // If SW renderer readbacks aren't enabled, the CLUT won't be populated, which means it'll be invalid if the user
+diff --git a/src/core/gpu_hw.h b/src/core/gpu_hw.h
+index da248a2..cb2fc4f 100644
+--- a/src/core/gpu_hw.h
++++ b/src/core/gpu_hw.h
+@@ -61,6 +61,17 @@ public:
+   const Threading::Thread* GetSWThread() const override;
+   bool IsHardwareRenderer() const override;
+ 
++#ifdef CHIMERA_WATERBOX
++  // The board's VRAM as this renderer holds it: one texture on the card, at
++  // the internal resolution and in full colour. It is the one thing of the
++  // machine's that is in no savestate, so an embedder that snapshots guest
++  // memory fetches it before a state and gives it back after a load
++  // (chimera-core-duckstation, waterbox/cinterface.cpp).
++  void ChimeraVRAMTextureSize(u32* width, u32* height) const;
++  bool ChimeraDownloadVRAMTexture(void* rgba, u32 pitch);
++  void ChimeraUploadVRAMTexture(const void* rgba, u32 pitch);
++#endif
++
+   bool Initialize() override;
+   void Reset(bool clear_vram) override;
+   bool DoState(StateWrapper& sw, GPUTexture** host_texture, bool update_display) override;
+diff --git a/src/core/settings.cpp b/src/core/settings.cpp
+index 323c008..a8cf867 100644
+--- a/src/core/settings.cpp
++++ b/src/core/settings.cpp
+@@ -1210,7 +1210,14 @@ RenderAPI Settings::GetRenderAPIForRenderer(GPURenderer renderer)
+     case GPURenderer::HardwareOpenGL:
+       return RenderAPI::OpenGL;
+ #endif
++#ifdef CHIMERA_WATERBOX
++    // The software renderer needs a device only to hold the picture it has
++    // already drawn, and in a sandbox that device is memory.
+     case GPURenderer::Software:
++      return RenderAPI::None;
++#else
++    case GPURenderer::Software:
++#endif
+     case GPURenderer::Automatic:
+     default:
+       return GPUDevice::GetPreferredAPI();
+diff --git a/src/core/system.cpp b/src/core/system.cpp
+index ba81e56..55a5529 100644
+--- a/src/core/system.cpp
++++ b/src/core/system.cpp
+@@ -110,10 +110,12 @@ Log_SetChannel(System);
+ 
+ // CMake builds pass ENABLE_DISCORD_PRESENCE=0/1 from the build option.
+ #ifndef ENABLE_DISCORD_PRESENCE
+-#define ENABLE_DISCORD_PRESENCE 1
++#define ENABLE_DISCORD_PRESENCE 0
+ #endif
++#ifndef CHIMERA_WATERBOX
+ #define ENABLE_GDB_SERVER 1
+ #define ENABLE_SOCKET_MULTIPLEXER 1
++#endif
+ #include "gdb_server.h"
+ 
+ // #define PROFILE_MEMORY_SAVE_STATES 1
+@@ -1317,6 +1319,17 @@ std::string System::GetInputProfilePath(std::string_view name)
+   return Path::Combine(EmuFolders::InputProfiles, fmt::format("{}.ini", name));
+ }
+ 
++#ifdef CHIMERA_GUEST_VK
++extern "C" void ChimeraOldDeviceGone(void);
++#endif
++
++#ifdef CHIMERA_WATERBOX
++bool System::ChimeraRecreateGPU()
++{
++  return RecreateGPU(g_settings.gpu_renderer, true, false);
++}
++#endif
++
+ bool System::RecreateGPU(GPURenderer renderer, bool force_recreate_device, bool update_display /* = true*/)
+ {
+   ClearMemorySaveStates();
+@@ -1339,6 +1352,12 @@ bool System::RecreateGPU(GPURenderer renderer, bool force_recreate_device, bool
+   {
+     PostProcessing::Shutdown();
+     Host::ReleaseGPUDevice();
++#ifdef CHIMERA_GUEST_VK
++    // chimera: the old device has been let go of. After a load it was a
++    // Vulkan device that no longer existed, and until this moment none of
++    // its commands went anywhere (chimera-core-duckstation, cinterface.cpp).
++    ChimeraOldDeviceGone();
++#endif
+   }
+ 
+   Error error;
+@@ -6630,8 +6649,10 @@ bool System::PresentDisplay(bool skip_present, bool explicit_present)
+   }
+   else
+   {
++#ifndef CHIMERA_WATERBOX
+     // Still need to kick ImGui or it gets cranky.
+     ImGui::Render();
++#endif
+   }
+ 
+   ImGuiManager::NewFrame();
+diff --git a/src/core/system.h b/src/core/system.h
+index f7bfde2..ebea2a0 100644
+--- a/src/core/system.h
++++ b/src/core/system.h
+@@ -161,6 +161,9 @@ struct MAMECheatOutputInfo
+ };
+ 
+ using GameHash = u64;
++#ifdef CHIMERA_WATERBOX
++bool ChimeraRecreateGPU();
++#endif
+ 
+ extern TickCount g_ticks_per_second;
+ extern u32 g_cpu_clock_numerator;
+diff --git a/src/util/cd_image_chd.cpp b/src/util/cd_image_chd.cpp
+index 49af69f..0c1feb3 100644
+--- a/src/util/cd_image_chd.cpp
++++ b/src/util/cd_image_chd.cpp
+@@ -555,7 +555,17 @@ std::unique_ptr<CDImage> CDImage::OpenCHDImage(const char* filename, Error* erro
+ bool CDImage::GetCHDImageSHA1(const char* filename, std::array<u8, 20>* out_sha1, Error* error)
+ {
+   chd_header header = {};
++#ifdef CHIMERA_FLAT_FILESYSTEM
++  // chimera: by way of FileSystem, like every other file. The library's own
++  // open takes the path as written - "<set>/<disk>.chd", the way MAME lays a
++  // rom folder out - and a sandbox has no folders: the disk is mounted beside
++  // the set, under its own name.
++  auto chimera_fp = FileSystem::OpenManagedSharedCFile(filename, "rb", FileSystem::FileShareMode::DenyWrite);
++  const chd_error result =
++    chimera_fp ? chd_read_header_file(chimera_fp.get(), &header) : CHDERR_FILE_NOT_FOUND;
++#else
+   const chd_error result = chd_read_header(filename, &header);
++#endif
+   if (result != CHDERR_NONE)
+   {
+     Error::SetStringFmt(error, "Failed to read CHD header from '{}': {}.", filename, chd_error_string(result));
+diff --git a/src/util/gpu_device.cpp b/src/util/gpu_device.cpp
+index 26a94a6..c9eab42 100644
+--- a/src/util/gpu_device.cpp
++++ b/src/util/gpu_device.cpp
+@@ -21,8 +21,10 @@
+ 
+ #include "fmt/format.h"
+ #include "imgui.h"
++#ifndef CHIMERA_NO_SHADER_TRANSPILER
+ #include "shaderc/shaderc.h"
+ #include "spirv_cross/spirv_cross_c.h"
++#endif
+ #include "xxhash.h"
+ 
+ Log_SetChannel(GPUDevice);
+@@ -1201,6 +1203,10 @@ void GPUDevice::ResetStatistics()
+   s_stats = {};
+ }
+ 
++#ifdef CHIMERA_WATERBOX
++std::unique_ptr<GPUDevice> ChimeraCreateMemoryDevice();
++#endif
++
+ std::unique_ptr<GPUDevice> GPUDevice::CreateDeviceForAPI(RenderAPI api)
+ {
+   switch (api)
+@@ -1229,6 +1235,13 @@ std::unique_ptr<GPUDevice> GPUDevice::CreateDeviceForAPI(RenderAPI api)
+       return WrapNewMetalDevice();
+ #endif
+ 
++#ifdef CHIMERA_WATERBOX
++    // No API at all: the software renderer's picture, kept as bytes
++    // (chimera-core-duckstation, waterbox/memory-device.cpp).
++    case RenderAPI::None:
++      return ChimeraCreateMemoryDevice();
++#endif
++
+     default:
+       return {};
+   }
+@@ -1241,6 +1254,8 @@ std::unique_ptr<GPUDevice> GPUDevice::CreateDeviceForAPI(RenderAPI api)
+ #define SHADERC_EXTENDED_FUNCTIONS(X) X(shaderc_compilation_status_to_string)
+ #endif
+ 
++#ifndef CHIMERA_NO_SHADER_TRANSPILER
++
+ #define SHADERC_FUNCTIONS(X)                                                                                           \
+   X(shaderc_compiler_initialize)                                                                                       \
+   X(shaderc_compiler_release)                                                                                          \
+@@ -1760,6 +1775,136 @@ bool GPUDevice::TranslateVulkanSpvToLanguage(const std::span<const u8> spirv, GP
+   return true;
+ }
+ 
++#else // CHIMERA_NO_SHADER_TRANSPILER
++
++#ifdef CHIMERA_GUEST_VK
++// chimera: the Vulkan device needs its GLSL made into SPIR-V. Upstream asks
++// shaderc, a shared library it loads at run time; a sandbox loads nothing,
++// so glslang - the compiler shaderc is a wrapper of - is compiled into the
++// core and asked directly. Without shaderc's optimiser: the shaders are a
++// few dozen lines each and the driver compiles them again anyway.
++#include "SPIRV/GlslangToSpv.h"
++#include "glslang/Public/ResourceLimits.h"
++#include "glslang/Public/ShaderLang.h"
++
++#include <string>
++#include <unordered_map>
++#include <vector>
++
++bool GPUDevice::CompileGLSLShaderToVulkanSpv(GPUShaderStage stage, GPUShaderLanguage source_language,
++                                             std::string_view source, const char* entry_point, bool optimization,
++                                             bool nonsemantic_debug_info, DynamicHeapArray<u8>* out_binary,
++                                             Error* error)
++{
++  static constexpr const std::array<EShLanguage, static_cast<size_t>(GPUShaderStage::MaxCount)> stage_kinds = {{
++    EShLangVertex,
++    EShLangFragment,
++    EShLangGeometry,
++    EShLangCompute,
++  }};
++
++  if (source_language != GPUShaderLanguage::GLSLVK)
++  {
++    Error::SetStringFmt(error, "Unsupported source language for transpile: {}",
++                        ShaderLanguageToString(source_language));
++    return false;
++  }
++
++  // What was compiled once is kept, by stage and source. After every
++  // savestate that is loaded the device is made again and asks for the same
++  // few dozen shaders; compiling them again was most of what a load cost.
++  // The table is the core's own memory, so a state carries it.
++  static std::unordered_map<std::string, std::vector<unsigned int>> s_compiled;
++  std::string key;
++  key.reserve(source.length() + 1);
++  key.push_back(static_cast<char>('0' + static_cast<int>(stage)));
++  key.append(source);
++  if (const auto it = s_compiled.find(key); it != s_compiled.end())
++  {
++    out_binary->resize(it->second.size() * sizeof(unsigned int));
++    std::memcpy(out_binary->data(), it->second.data(), out_binary->size());
++    return true;
++  }
++
++  static bool s_glslang_started = false;
++  if (!s_glslang_started)
++  {
++    glslang::InitializeProcess();
++    s_glslang_started = true;
++  }
++
++  const EShLanguage kind = stage_kinds[static_cast<size_t>(stage)];
++  const char* const text = source.data();
++  const int length = static_cast<int>(source.length());
++  const EShMessages messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
++
++  glslang::TShader shader(kind);
++  shader.setStringsWithLengths(&text, &length, 1);
++  shader.setEnvInput(glslang::EShSourceGlsl, kind, glslang::EShClientVulkan, 100);
++  shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_0);
++  shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
++  if (!shader.parse(GetDefaultResources(), 110, false, messages))
++  {
++    const std::string_view errors(shader.getInfoLog());
++    Error::SetStringFmt(error, "Failed to compile shader to SPIR-V:\n{}", errors);
++    ERROR_LOG("Failed to compile shader to SPIR-V:\n{}", errors);
++    DumpBadShader(source, errors);
++    return false;
++  }
++
++  glslang::TProgram program;
++  program.addShader(&shader);
++  if (!program.link(messages))
++  {
++    const std::string_view errors(program.getInfoLog());
++    Error::SetStringFmt(error, "Failed to link shader for SPIR-V:\n{}", errors);
++    ERROR_LOG("Failed to link shader for SPIR-V:\n{}", errors);
++    DumpBadShader(source, errors);
++    return false;
++  }
++
++  std::vector<unsigned int> words;
++  glslang::SpvOptions options;
++  options.disableOptimizer = true;
++  glslang::GlslangToSpv(*program.getIntermediate(kind), words, &options);
++  if (words.empty())
++  {
++    Error::SetStringView(error, "glslang wrote no SPIR-V for a shader it accepted");
++    return false;
++  }
++
++  out_binary->resize(words.size() * sizeof(unsigned int));
++  std::memcpy(out_binary->data(), words.data(), out_binary->size());
++  s_compiled.emplace(std::move(key), std::move(words));
++  return true;
++}
++
++#else // CHIMERA_GUEST_VK
++
++// shaderc and SPIRV-Cross are shared libraries upstream opens at runtime to
++// turn one shading language into another. A build without them has the one
++// language its renderer was written in, and says so if asked for another.
++bool GPUDevice::CompileGLSLShaderToVulkanSpv(GPUShaderStage stage, GPUShaderLanguage source_language,
++                                             std::string_view source, const char* entry_point, bool optimization,
++                                             bool nonsemantic_debug_info, DynamicHeapArray<u8>* out_binary,
++                                             Error* error)
++{
++  Error::SetStringView(error, "this build has no shader transpiler");
++  return false;
++}
++
++#endif // CHIMERA_GUEST_VK
++
++bool GPUDevice::TranslateVulkanSpvToLanguage(const std::span<const u8> spirv, GPUShaderStage stage,
++                                             GPUShaderLanguage target_language, u32 target_version,
++                                             std::string* output, Error* error)
++{
++  Error::SetStringView(error, "this build has no shader transpiler");
++  return false;
++}
++
++#endif // CHIMERA_NO_SHADER_TRANSPILER
++
+ std::unique_ptr<GPUShader> GPUDevice::TranspileAndCreateShaderFromSource(
+   GPUShaderStage stage, GPUShaderLanguage source_language, std::string_view source, const char* entry_point,
+   GPUShaderLanguage target_language, u32 target_version, DynamicHeapArray<u8>* out_binary, Error* error)
+diff --git a/src/util/opengl_context.cpp b/src/util/opengl_context.cpp
+index 51850ab..c83f79d 100644
+--- a/src/util/opengl_context.cpp
++++ b/src/util/opengl_context.cpp
+@@ -15,7 +15,14 @@
+ #include <malloc.h>
+ #endif
+ 
+-#if defined(_WIN32) && !defined(_M_ARM64)
++#if defined(CHIMERA_GUEST_GL)
++// An OpenGL with no window system under it: Mesa's softpipe compiled into the
++// core, or a real driver on the far side of the GPU bridge
++// (chimera-core-duckstation, waterbox/gl-osmesa.cpp and gl-bridged.cpp).
++extern "C" bool chimera_gl_bridged();
++std::unique_ptr<OpenGLContext> ChimeraCreateGLContext(const WindowInfo& wi, Error* error);
++std::unique_ptr<OpenGLContext> ChimeraCreateBridgedGLContext(const WindowInfo& wi, Error* error);
++#elif defined(_WIN32) && !defined(_M_ARM64)
+ #include "opengl_context_wgl.h"
+ #elif defined(__APPLE__)
+ #include "opengl_context_agl.h"
+@@ -144,7 +151,9 @@ std::unique_ptr<OpenGLContext> OpenGLContext::Create(const WindowInfo& wi, Error
+   }
+ 
+   std::unique_ptr<OpenGLContext> context;
+-#if defined(_WIN32) && !defined(_M_ARM64)
++#if defined(CHIMERA_GUEST_GL)
++  context = chimera_gl_bridged() ? ChimeraCreateBridgedGLContext(wi, error) : ChimeraCreateGLContext(wi, error);
++#elif defined(_WIN32) && !defined(_M_ARM64)
+   context = OpenGLContextWGL::Create(wi, versions_to_try, error);
+ #elif defined(__APPLE__)
+   context = OpenGLContextAGL::Create(wi, versions_to_try, error);
+diff --git a/src/util/opengl_device.cpp b/src/util/opengl_device.cpp
+index 3fe3fe9..9d77d50 100644
+--- a/src/util/opengl_device.cpp
++++ b/src/util/opengl_device.cpp
+@@ -22,6 +22,10 @@
+ 
+ Log_SetChannel(OpenGLDevice);
+ 
++#ifdef CHIMERA_GUEST_GL
++extern "C" bool chimera_gl_bridged();
++#endif
++
+ static constexpr const std::array<GLenum, GPUDevice::MAX_RENDER_TARGETS> s_draw_buffers = {
+   {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3}};
+ 
+@@ -396,6 +400,14 @@ bool OpenGLDevice::CheckFeatures(FeatureMask disabled_features)
+   const bool is_shitty_mobile_driver = (vendor_id_powervr || vendor_id_qualcomm || vendor_id_arm);
+   m_disable_pbo =
+     (!GLAD_GL_VERSION_4_4 && !GLAD_GL_ARB_buffer_storage && !GLAD_GL_EXT_buffer_storage) || is_shitty_mobile_driver;
++#ifdef CHIMERA_GUEST_GL
++  // A pixel buffer object is read and written through a mapping, and across
++  // the GPU bridge a mapping is a pointer into the driver (see
++  // opengl_stream_buffer.cpp). Uploads and downloads go through memory the
++  // guest owns instead.
++  if (chimera_gl_bridged())
++    m_disable_pbo = true;
++#endif
+   if (m_disable_pbo && !is_shitty_mobile_driver)
+     WARNING_LOG("Not using PBOs for texture uploads because buffer_storage is unavailable.");
+ 
+diff --git a/src/util/opengl_device.h b/src/util/opengl_device.h
+index b904160..5569274 100644
+--- a/src/util/opengl_device.h
++++ b/src/util/opengl_device.h
+@@ -119,6 +119,9 @@ public:
+   GLuint CompileProgram(const GPUPipeline::GraphicsConfig& plconfig, Error* error);
+   void PostLinkProgram(const GPUPipeline::GraphicsConfig& plconfig, GLuint program_id);
+   void UnrefProgram(const OpenGLPipeline::ProgramCacheKey& key);
++#ifdef CHIMERA_GUEST_GL
++  void ChimeraDeleteProgramShaders();
++#endif
+ 
+   OpenGLPipeline::VertexArrayCache::const_iterator LookupVAOCache(const OpenGLPipeline::VertexArrayCacheKey& key, Error* error);
+   GLuint CreateVAO(std::span<const GPUPipeline::VertexAttribute> attributes, u32 stride, Error* error);
+diff --git a/src/util/opengl_pipeline.cpp b/src/util/opengl_pipeline.cpp
+index ff64b26..9b38b41 100644
+--- a/src/util/opengl_pipeline.cpp
++++ b/src/util/opengl_pipeline.cpp
+@@ -19,7 +19,9 @@
+ 
+ #include "fmt/format.h"
+ 
++#include <algorithm>
+ #include <cerrno>
++#include <vector>
+ 
+ Log_SetChannel(OpenGLDevice);
+ 
+@@ -310,6 +312,12 @@ GLuint OpenGLDevice::LookupProgramCache(const OpenGLPipeline::ProgramCacheKey& k
+   OpenGLPipeline::ProgramCacheItem item;
+   item.program_id = program_id;
+   item.reference_count = 1;
++#ifdef CHIMERA_GUEST_GL
++  item.chimera_shader_ids[0] = static_cast<OpenGLShader*>(plconfig.vertex_shader)->GetGLId();
++  item.chimera_shader_ids[1] = static_cast<OpenGLShader*>(plconfig.fragment_shader)->GetGLId();
++  if (plconfig.geometry_shader)
++    item.chimera_shader_ids[2] = static_cast<OpenGLShader*>(plconfig.geometry_shader)->GetGLId();
++#endif
+   item.file_format = 0;
+   item.file_offset = 0;
+   item.file_uncompressed_size = 0;
+@@ -476,6 +484,42 @@ void OpenGLDevice::UnrefProgram(const OpenGLPipeline::ProgramCacheKey& key)
+     m_program_cache.erase(it);
+ }
+ 
++#ifdef CHIMERA_GUEST_GL
++// chimera: after a savestate load Chimera's GPU bridge gives the core a new
++// context in which every name the restored memory could hold is taken again
++// by an empty stand-in, and the renderer is made again
++// (chimera-core-duckstation, waterbox/cinterface.cpp). Tearing it down deletes
++// every program, which frees those numbers, but not the names of the shaders
++// the programs were linked from: a shader object is deleted when it is no
++// longer needed, and its name stays taken while a program holds it, so
++// nothing remembers it. Those stand-ins stayed taken for good, and every load
++// took new numbers for the shaders. Called on the new context, before
++// anything is torn down or made: each name is deleted once, and nothing new
++// can have taken one of them yet.
++void OpenGLDevice::ChimeraDeleteProgramShaders()
++{
++  std::vector<GLuint> deleted;
++  for (auto& it : m_program_cache)
++  {
++    for (GLuint& id : it.second.chimera_shader_ids)
++    {
++      if (id != 0 && it.second.program_id != 0 && std::find(deleted.begin(), deleted.end(), id) == deleted.end())
++      {
++        glDeleteShader(id);
++        deleted.push_back(id);
++      }
++      id = 0;
++    }
++  }
++}
++
++extern "C" void ChimeraGLDeleteProgramShaders()
++{
++  if (g_gpu_device && g_gpu_device->GetRenderAPI() == RenderAPI::OpenGL)
++    OpenGLDevice::GetInstance().ChimeraDeleteProgramShaders();
++}
++#endif
++
+ OpenGLPipeline::VertexArrayCache::const_iterator
+ OpenGLDevice::LookupVAOCache(const OpenGLPipeline::VertexArrayCacheKey& key, Error* error)
+ {
+diff --git a/src/util/opengl_pipeline.h b/src/util/opengl_pipeline.h
+index c39e5b7..55efaa7 100644
+--- a/src/util/opengl_pipeline.h
++++ b/src/util/opengl_pipeline.h
+@@ -90,6 +90,12 @@ public:
+     u32 file_offset;
+     u32 file_compressed_size;
+     u32 file_uncompressed_size;
++#ifdef CHIMERA_GUEST_GL
++    // chimera: the shaders the program was linked from. A shader attached to
++    // a program keeps its name until the program is deleted, so the program
++    // holds those names too (OpenGLDevice::ChimeraDeleteProgramShaders).
++    GLuint chimera_shader_ids[3] = {};
++#endif
+   };
+   using ProgramCache = std::unordered_map<ProgramCacheKey, ProgramCacheItem, ProgramCacheKeyHash>;
+ 
+diff --git a/src/util/opengl_stream_buffer.cpp b/src/util/opengl_stream_buffer.cpp
+index 7a4fef1..9b00a19 100644
+--- a/src/util/opengl_stream_buffer.cpp
++++ b/src/util/opengl_stream_buffer.cpp
+@@ -325,10 +325,24 @@ private:
+ 
+ } // namespace
+ 
++#ifdef CHIMERA_GUEST_GL
++// chimera-core-duckstation, waterbox/gl-bridged.cpp: true only when a host GPU is drawing
++extern "C" bool chimera_gl_bridged();
++#endif
++
+ std::unique_ptr<OpenGLStreamBuffer> OpenGLStreamBuffer::Create(GLenum target, u32 size)
+ {
+   std::unique_ptr<OpenGLStreamBuffer> buf;
++#ifdef CHIMERA_GUEST_GL
++  // Not when the GPU is on the other side of a sandbox wall. Persistent
++  // mapping hands the caller a pointer into the DRIVER's memory, and a
++  // sandboxed guest cannot follow one - the sandbox stops it, correctly. The
++  // path below keeps its own buffer and uploads from it, which is a copy the
++  // mapped path avoids and the only shape that can cross this boundary.
++  if (!chimera_gl_bridged() && (GLAD_GL_VERSION_4_4 || GLAD_GL_ARB_buffer_storage || GLAD_GL_EXT_buffer_storage))
++#else
+   if (GLAD_GL_VERSION_4_4 || GLAD_GL_ARB_buffer_storage || GLAD_GL_EXT_buffer_storage)
++#endif
+   {
+     buf = BufferStorageStreamBuffer::Create(target, size);
+     if (buf)
+diff --git a/src/util/opengl_texture.cpp b/src/util/opengl_texture.cpp
+index fbdb6a8..02d7f3f 100644
+--- a/src/util/opengl_texture.cpp
++++ b/src/util/opengl_texture.cpp
+@@ -379,6 +379,13 @@ OpenGLSampler::OpenGLSampler(GLuint id) : GPUSampler(), m_id(id)
+ OpenGLSampler::~OpenGLSampler()
+ {
+   OpenGLDevice::GetInstance().UnbindSampler(m_id);
++#ifdef CHIMERA_GUEST_GL
++  // chimera: the sampler itself, too. It was never deleted, so a sampler
++  // made again took a new name and the old one stayed taken: the device's
++  // two samplers took two more each time the device was made again (after
++  // every savestate load, under Chimera's GPU bridge).
++  glDeleteSamplers(1, &m_id);
++#endif
+ }
+ 
+ void OpenGLSampler::SetDebugName(std::string_view name)
+diff --git a/src/util/vulkan_device.cpp b/src/util/vulkan_device.cpp
+index 770922e..9fe2e2b 100644
+--- a/src/util/vulkan_device.cpp
++++ b/src/util/vulkan_device.cpp
+@@ -58,11 +58,26 @@ enum : u32
+   MAX_DESCRIPTOR_SETS_PER_FRAME = MAX_DRAW_CALLS_PER_FRAME,
+   MAX_SAMPLER_DESCRIPTORS = 8192,
+ 
++#ifdef CHIMERA_GUEST_VK
++  // chimera: the sizes the OpenGL device has (opengl_device.h), which draws
++  // the same batches in this core. Through Chimera's Vulkan bridge every
++  // mapped byte is a byte of the core's own memory - in every savestate, and
++  // copied whenever the device is made, which is after every load. A buffer
++  // that fills up submits and waits, and an upload too big for the texture
++  // buffer takes a staging buffer of its own, so smaller is only slower in
++  // a frame that draws more than a PlayStation can.
++  VERTEX_BUFFER_SIZE = 8 * 1024 * 1024,
++  INDEX_BUFFER_SIZE = 4 * 1024 * 1024,
++  VERTEX_UNIFORM_BUFFER_SIZE = 2 * 1024 * 1024,
++  FRAGMENT_UNIFORM_BUFFER_SIZE = 2 * 1024 * 1024,
++  TEXTURE_BUFFER_SIZE = 16 * 1024 * 1024,
++#else
+   VERTEX_BUFFER_SIZE = 32 * 1024 * 1024,
+   INDEX_BUFFER_SIZE = 16 * 1024 * 1024,
+   VERTEX_UNIFORM_BUFFER_SIZE = 8 * 1024 * 1024,
+   FRAGMENT_UNIFORM_BUFFER_SIZE = 8 * 1024 * 1024,
+   TEXTURE_BUFFER_SIZE = 64 * 1024 * 1024,
++#endif
+ 
+   UNIFORM_PUSH_CONSTANTS_STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+   UNIFORM_PUSH_CONSTANTS_SIZE = 128,
+@@ -430,7 +445,11 @@ bool VulkanDevice::SelectDeviceExtensions(ExtensionList* extension_list, bool en
+   if (enable_surface && !SupportsExtension(VK_KHR_SWAPCHAIN_EXTENSION_NAME, true))
+     return false;
+ 
+-  m_optional_extensions.vk_ext_memory_budget = SupportsExtension(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME, false);
++  // Chimera: never asked for. With it the memory allocator keeps the
++  // driver's account of the memory in use and free on the computer, which
++  // differs from one run to the next, in memory a savestate holds; without
++  // it the allocator counts only the blocks it made itself.
++  m_optional_extensions.vk_ext_memory_budget = false;
+   m_optional_extensions.vk_ext_rasterization_order_attachment_access =
+     SupportsExtension(VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, false) ||
+     SupportsExtension(VK_ARM_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME, false);
+@@ -477,6 +496,20 @@ bool VulkanDevice::SelectDeviceExtensions(ExtensionList* extension_list, bool en
+            m_optional_extensions.vk_ext_full_screen_exclusive ? "supported" : "NOT supported");
+ #endif
+ 
++#ifdef CHIMERA_GUEST_VK
++  // chimera: every command goes through Chimera's Vulkan bridge, which
++  // carries a list of them, and an extension is of use only when its commands
++  // are on that list. These are not (dynamic rendering under its KHR names,
++  // push descriptors), or cannot be (the machine's memory imported by
++  // address). They are never used, whatever the driver offers, so that what
++  // the renderer does is the same on every computer.
++  m_optional_extensions.vk_khr_dynamic_rendering = false;
++  m_optional_extensions.vk_khr_dynamic_rendering_local_read = false;
++  m_optional_extensions.vk_ext_fragment_shader_interlock = false;
++  m_optional_extensions.vk_khr_push_descriptor = false;
++  m_optional_extensions.vk_ext_external_memory_host = false;
++#endif
++
+   if (IsBrokenMobileDriver())
+   {
+     // Push descriptor is broken on Adreno v502.. don't want to think about dynamic rendending.
+@@ -830,6 +863,15 @@ bool VulkanDevice::CreateAllocator()
+   ci.physicalDevice = m_physical_device;
+   ci.device = m_device;
+   ci.instance = m_instance;
++#ifdef CHIMERA_GUEST_VK
++  // chimera: small blocks. The allocator maps memory a whole block at a
++  // time, and through Chimera's Vulkan bridge every mapped byte is copied to
++  // the core when the mapping is made, whether a buffer uses it or not. Its
++  // usual 256 MiB blocks (32 and 64 MiB to begin with) made that 96 MiB for
++  // 30 MiB of buffers, after every load. Anything over half a block gets
++  // memory of exactly its own size.
++  ci.preferredLargeHeapBlockSize = 16 * 1024 * 1024;
++#endif
+ 
+   if (apiVersion < VK_API_VERSION_1_1)
+   {
+diff --git a/src/util/vulkan_loader.cpp b/src/util/vulkan_loader.cpp
+index 8089ffd..9693a69 100644
+--- a/src/util/vulkan_loader.cpp
++++ b/src/util/vulkan_loader.cpp
+@@ -8,6 +8,7 @@
+ 
+ #include "common/assert.h"
+ #include "common/dynamic_library.h"
++#include "common/error.h"
+ #include "common/log.h"
+ 
+ #include <cstdarg>
+@@ -40,6 +41,49 @@ void Vulkan::ResetVulkanLibraryFunctionPointers()
+ #undef VULKAN_MODULE_ENTRY_POINT
+ }
+ 
++#ifdef CHIMERA_GUEST_VK
++// chimera: there is no library to open in a sandbox. The functions are the
++// guest half of Chimera's Vulkan bridge, linked into the core, and found by
++// name (chimera_vk_lookup); each one hands its call to the frontend.
++extern "C" void* chimera_vk_lookup(const char* name);
++static bool s_chimera_vulkan_loaded = false;
++
++bool Vulkan::IsVulkanLibraryLoaded()
++{
++  return s_chimera_vulkan_loaded;
++}
++
++bool Vulkan::LoadVulkanLibrary(Error* error)
++{
++  bool required_functions_missing = false;
++
++#define VULKAN_MODULE_ENTRY_POINT(name, required)                                                                      \
++  name = reinterpret_cast<PFN_##name>(chimera_vk_lookup(#name));                                                       \
++  if (!name && required)                                                                                               \
++  {                                                                                                                    \
++    ERROR_LOG("Vulkan: the bridge has no {}", #name);                                                                  \
++    required_functions_missing = true;                                                                                 \
++  }
++#include "vulkan_entry_points.inl"
++#undef VULKAN_MODULE_ENTRY_POINT
++
++  if (required_functions_missing)
++  {
++    ResetVulkanLibraryFunctionPointers();
++    Error::SetStringView(error, "Chimera's Vulkan bridge lacks a function this renderer cannot do without");
++    return false;
++  }
++
++  s_chimera_vulkan_loaded = true;
++  return true;
++}
++
++void Vulkan::UnloadVulkanLibrary()
++{
++  ResetVulkanLibraryFunctionPointers();
++  s_chimera_vulkan_loaded = false;
++}
++#else
+ static DynamicLibrary s_vulkan_library;
+ 
+ bool Vulkan::IsVulkanLibraryLoaded()
+@@ -96,6 +140,7 @@ void Vulkan::UnloadVulkanLibrary()
+   ResetVulkanLibraryFunctionPointers();
+   s_vulkan_library.Close();
+ }
++#endif // CHIMERA_GUEST_VK
+ 
+ bool Vulkan::LoadVulkanInstanceFunctions(VkInstance instance)
+ {
+diff --git a/src/util/vulkan_stream_buffer.cpp b/src/util/vulkan_stream_buffer.cpp
+index e2baa87..400ede3 100644
+--- a/src/util/vulkan_stream_buffer.cpp
++++ b/src/util/vulkan_stream_buffer.cpp
+@@ -63,7 +63,16 @@ bool VulkanStreamBuffer::Create(VkBufferUsageFlags usage, u32 size)
+   VmaAllocationCreateInfo aci = {};
+   aci.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+   aci.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
++#ifdef CHIMERA_GUEST_VK
++  // chimera: memory the processor reads at speed. Through Chimera's Vulkan
++  // bridge a mapping is a copy on the core's side, and the bridge reads the
++  // whole of it once when it is made; from the write-combined memory a
++  // "write only" buffer is given on a desktop, that read takes about a
++  // second on an NVIDIA card - and a device is made again after every load.
++  aci.preferredFlags = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
++#else
+   aci.preferredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++#endif
+ 
+   VmaAllocationInfo ai = {};
+   VkBuffer new_buffer = VK_NULL_HANDLE;
+diff --git a/src/util/vulkan_texture.cpp b/src/util/vulkan_texture.cpp
+index 42eaf9b..7d39153 100644
+--- a/src/util/vulkan_texture.cpp
++++ b/src/util/vulkan_texture.cpp
+@@ -265,6 +265,11 @@ VkBuffer VulkanTexture::AllocateUploadStagingBuffer(const void* data, u32 pitch,
+   VmaAllocationCreateInfo aci = {};
+   aci.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+   aci.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
++#ifdef CHIMERA_GUEST_VK
++  // chimera: cached memory, for the same reason as the stream buffers
++  // (vulkan_stream_buffer.cpp)
++  aci.preferredFlags = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
++#endif
+ 
+   VmaAllocationInfo ai;
+   VkBuffer buffer;

@@ -1,14 +1,3 @@
-/* chimera-core-duckstation: the guest ABI, and which machine answers it.
- *
- * The frontend calls these. Each is passed to the machine the project asked
- * for - the console, or one of the arcade boards - through that machine's
- * table (waterbox/machine.h says why there are two and how they are kept
- * apart). Nothing is decided here but that: which.
- *
- * WHICH is the project's "machine" setting, read the first time anything is
- * asked - before Init, because the frontend offers the GPU bridge before it
- * boots the machine, and the bridge belongs to the emulator that will draw.
- * Once chosen it is in guest memory and travels in every state. */
 #include <stdint.h>
 #include <string.h>
 
@@ -23,24 +12,7 @@
 #define WBX_WINDOWS_IMPLEMENTATION
 #include <waterbox_windows.h>
 
-static const ChimeraMachine* g_machine;
-
-static const ChimeraMachine* machine(void)
-{
-	if (g_machine)
-		return g_machine;
-
-	g_machine = &chimera_machine_console;
-#ifdef CHIMERA_HAS_ARCADE
-	{
-		char which[32] = "playstation";
-		wbx_setting_str("machine", which, sizeof(which));
-		if (strcmp(which, "playstation") != 0)
-			g_machine = &chimera_machine_arcade;
-	}
-#endif
-	return g_machine;
-}
+static const ChimeraMachine* machine(void) { return &chimera_machine_arcade; }
 
 ECL_EXPORT const char* GetLoadError(void) { return machine()->GetLoadError(); }
 ECL_EXPORT int Init(void) { return machine()->Init(); }
